@@ -1,0 +1,6 @@
+{
+    "nombre": "runik-audio-record-plugin",
+    "version": "1.0.0",
+    "modulo": "runik.AudioRecord",
+    "descripcion": "Graba el micrófono y lo guarda en el dispositivo como archivo WAV"
+}

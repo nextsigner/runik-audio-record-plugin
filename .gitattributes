@@ -1,0 +1,7 @@
+# No van en el zip que descarga Runik (solo hacen falta para compilar)
+/src export-ignore
+/compilar.sh export-ignore
+/runik-audio-record-plugin.pro export-ignore
+/.gitignore export-ignore
+/.gitattributes export-ignore
+*.so binary
