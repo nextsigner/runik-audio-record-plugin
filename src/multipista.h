@@ -1,0 +1,118 @@
+#ifndef MULTIPISTA_H
+#define MULTIPISTA_H
+
+#include <QObject>
+#include <QString>
+#include <QTimer>
+#include <QVariantList>
+#include <atomic>
+#include <list>
+#include <memory>
+#include <thread>
+
+#include "mezclador.h"
+
+// Tipo QML "Multipista" (import runik.AudioRecord). Ver README.md
+// Varias pistas que suenan juntas, sin correrse, y grabación encima de ellas.
+// Todos los tiempos son milisegundos.
+class Multipista : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool reproduciendo READ reproduciendo NOTIFY estadoChanged)
+    Q_PROPERTY(bool grabando READ grabando NOTIFY estadoChanged)
+    Q_PROPERTY(int posicion READ posicion NOTIFY posicionChanged)
+    Q_PROPERTY(int duracion READ duracion NOTIFY duracionChanged)
+    Q_PROPERTY(qreal nivel READ nivel NOTIFY nivelChanged)
+    Q_PROPERTY(int cargando READ cargando NOTIFY cargandoChanged)
+    Q_PROPERTY(int ajuste READ ajuste WRITE setAjuste NOTIFY ajusteChanged)
+    Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+
+public:
+    explicit Multipista(QObject *parent = nullptr);
+    ~Multipista() override;
+
+    bool reproduciendo() const { return m_reproduciendo; }   // también mientras graba
+    bool grabando() const { return m_grabando; }
+    int posicion() const { return m_posicion; }
+    int duracion() const { return m_duracion; }
+    qreal nivel() const { return m_nivel; }
+    int cargando() const { return m_cargando; }
+    int ajuste() const { return m_ajuste; }
+    void setAjuste(int ms);
+    QString error() const { return m_error; }
+
+    // Pistas. agregar() devuelve el id enseguida; avisa con "cargada" cuando está lista
+    Q_INVOKABLE int agregar(const QString &archivo, int inicio = 0, qreal volumen = 1);
+    Q_INVOKABLE void quitar(int id);
+    Q_INVOKABLE void limpiar();
+    Q_INVOKABLE void mover(int id, int inicio);
+    Q_INVOKABLE void volumen(int id, qreal valor);
+    Q_INVOKABLE void silenciar(int id, bool si);
+    // Picos de la onda, de 0 a 1: "cantidad" valores entre dos momentos del audio
+    Q_INVOKABLE QVariantList onda(int id, int desde, int hasta, int cantidad) const;
+
+    Q_INVOKABLE bool reproducir();
+    Q_INVOKABLE void pausar();
+    Q_INVOKABLE void ir(int posicion);
+    // Graba una voz desde la posición actual mientras suena lo demás
+    Q_INVOKABLE void grabar(const QString &archivo);
+    Q_INVOKABLE void detener();       // corta; si grababa, guarda la voz como pista nueva
+    // Guarda la mezcla de todo en un WAV estéreo. Avisa con "exportada"
+    Q_INVOKABLE void exportar(const QString &archivo);
+
+signals:
+    void estadoChanged();
+    void posicionChanged();
+    void duracionChanged();
+    void nivelChanged();
+    void cargandoChanged();
+    void ajusteChanged();
+    void errorChanged();
+    void cargada(int id, int duracion);
+    void noCargada(int id, const QString &error);
+    void grabada(int id, const QString &archivo, int inicio, int duracion);
+    void exportada(const QString &archivo, bool ok);
+    void terminada();                 // se llegó al final
+    void fallo(const QString &error);
+
+private:
+    struct Tarea {
+        std::thread hilo;
+        std::atomic<bool> lista{false};
+    };
+    static QString rutaLocal(const QString &archivo);
+    static std::string rutaC(const QString &archivo);
+    static int64_t aCuadros(qint64 ms) { return ms * (Sonido::kFrecuencia / 1000); }
+    static int aMs(int64_t cuadros) { return int(cuadros / (Sonido::kFrecuencia / 1000)); }
+    template<typename F> void enOtroHilo(F f);
+    Escena::Pista *buscar(int id);
+    void publicar();                  // pasa los cambios al hilo del audio
+    void empezarGrabacion();
+    void revisar();
+    void setEstado(bool reproduciendo, bool grabando);
+    void setPosicion(int ms);
+    void setNivel(qreal v);
+    void setCargando(int n);
+    void setError(const QString &e);
+    void fallar(const QString &e);
+
+    Mezclador m_mezclador;
+    Escena m_escena;
+    QTimer m_reloj;
+    std::list<std::unique_ptr<Tarea>> m_tareas;
+    std::atomic<bool> m_cancelar{false};
+    QString m_archivo;
+    QString m_error;
+    int m_siguiente = 1;
+    int m_posicion = 0;
+    int m_duracion = 0;
+    int m_cargando = 0;
+    int m_ajuste = 0;
+    int m_reaperturas = 0;
+    qreal m_nivel = 0;
+    bool m_reproduciendo = false;
+    bool m_grabando = false;
+    bool m_esperando = false;         // falta que se responda el permiso
+};
+
+#endif // MULTIPISTA_H

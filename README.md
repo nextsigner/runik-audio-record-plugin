@@ -1,8 +1,10 @@
 # runik-audio-record-plugin
 
 Plugin para [Runik](https://github.com/nextsigner/runik) que graba el micrófono y guarda el audio en
-el dispositivo, como archivo WAV (mono, 16 bits, 44100 Hz: unos 5 MB por minuto). Runik lo carga en
-tiempo de ejecución: no va dentro de la APK.
+el dispositivo, como archivo WAV (mono, 16 bits, 44100 Hz: unos 5 MB por minuto). Desde la versión 1.1.0
+también **mezcla varias pistas** y graba encima de ellas, para
+[audio-mix](https://github.com/nextsigner/audio-mix). Runik lo carga en tiempo de ejecución: no va
+dentro de la APK.
 
 ## Compilar
 
@@ -84,6 +86,35 @@ la app no abre.
 | `guardado(archivo, duracion)` | El archivo quedó guardado. |
 | `fallo(error)` | No se pudo grabar, o la grabación se cortó sola (en ese caso también llega `guardado` con lo grabado hasta ahí). |
 
+## Multipista
+
+Varias pistas que suenan juntas sin correrse, y grabación de voces encima. Se crea igual, con
+`import runik.AudioRecord; Multipista { }`. Todos los tiempos son milisegundos.
+
+| Función | Para qué |
+|---|---|
+| `agregar(archivo, inicio, volumen)` | Suma una pista (mp3, wav o flac, hasta 20 minutos). Devuelve su `id` y avisa con `cargada(id, duracion)` o `noCargada(id, error)`. |
+| `quitar(id)`, `limpiar()` | Saca una pista, o todas. |
+| `mover(id, inicio)`, `volumen(id, valor)`, `silenciar(id, si)` | Cambian una pista, también mientras suena. Volumen de 0 a 4. |
+| `reproducir()`, `pausar()`, `ir(posicion)` | Reproducción. |
+| `grabar(archivo)` | Suena todo desde `posicion` y graba el micrófono. |
+| `detener()` | Corta. Si grababa, guarda la voz, la suma como pista y avisa con `grabada(id, archivo, inicio, duracion)`. |
+| `exportar(archivo)` | Guarda la mezcla en un WAV estéreo. Avisa con `exportada(archivo, ok)`. |
+| `onda(id, desde, hasta, cantidad)` | Picos de 0 a 1 para dibujar la onda. |
+
+Propiedades: `reproduciendo`, `grabando`, `posicion`, `duracion`, `nivel` (micrófono), `cargando` (cuántas
+pistas se están leyendo), `error` y `ajuste` (milisegundos extra que se adelanta lo grabado). Otras
+señales: `terminada()` al llegar al final y `fallo(error)`.
+
+Al grabar, mide el retraso de la salida y del micrófono con los tiempos que da AAudio, y lo descuenta: la
+voz queda en el momento de la canción en que se cantó.
+
+## Transferencia
+
+Sube y baja archivos por HTTP sin cargarlos en QML:
+`pedir(metodo, url, cabeceras, archivoASubir, archivoABajar)` devuelve un número de pedido, que llega en
+`progreso(pedido, parte)` y `terminado(pedido, estado, cuerpo, error)`.
+
 ## Detalles
 
 - La primera vez, Android pregunta si Runik puede usar el micrófono. Al aceptar, empieza a grabar.
@@ -91,3 +122,8 @@ la app no abre.
   que la pantalla no se apague, usar `dispositivo.pantallaEncendida = true`.
 - Si Runik se cierra de golpe, se conserva lo grabado hasta el último segundo.
 - Un archivo llega como máximo a 2000 MB (más de 6 horas): ahí se corta y se guarda.
+
+## Licencias
+
+Para leer mp3, wav y flac usa [dr_libs](https://github.com/mackron/dr_libs), de dominio público o MIT-0
+(`dr_libs/LICENSE`).
