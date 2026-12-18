@@ -1,1 +1,1 @@
-i7: Plugin compilado
+i7: Se compiló para pistas mezcladas
