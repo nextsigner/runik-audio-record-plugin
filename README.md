@@ -97,6 +97,8 @@ Varias pistas que suenan juntas sin correrse, y grabación de voces encima. Se c
 | `quitar(id)`, `limpiar()` | Saca una pista, o todas. |
 | `mover(id, inicio)`, `volumen(id, valor)`, `silenciar(id, si)` | Cambian una pista, también mientras suena. Volumen de 0 a 4. |
 | `recortar(id, desde, hasta)` | Solo suena esa parte del audio (`hasta` -1 = hasta el final). `inicio` sigue siendo el lugar del audio entero. No cambia el archivo. Desde la versión 1.2.0. |
+| `salidas()` | Salidas de audio conectadas: `[{id, clave, tipo, texto}]`. `clave` (ej. `bluetooth8:JBL GO`) no cambia al reconectar; `id` sí. Desde la 1.3.0. |
+| `salida` | `id` de la salida por donde suena (0 = la que elija Android). Si está sonando, pasa enseguida; grabando, vale para la próxima. Si se desconecta, vuelve a la normal. Desde la 1.3.0. |
 | `reproducir()`, `pausar()`, `ir(posicion)` | Reproducción. |
 | `grabar(archivo)` | Suena todo desde `posicion` y graba el micrófono. |
 | `detener()` | Corta. Si grababa, guarda la voz, la suma como pista y avisa con `grabada(id, archivo, inicio, duracion)`. |

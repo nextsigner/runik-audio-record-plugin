@@ -67,6 +67,12 @@ public:
     void ir(int64_t posicion) { m_ir.store(posicion); }
     int64_t posicion() const { const int64_t i = m_ir.load(); return i >= 0 ? i : m_posicion.load(); }
 
+    // Salida de audio de Android (AudioDeviceInfo.getId). 0 = la que elija Android.
+    // Vale desde la próxima vez que se abre la salida.
+    void ponerDispositivo(int id) { m_dispositivo = id; }
+    int dispositivo() const { return m_dispositivo; }
+    int dispositivoReal() const { return m_real; }   // por donde sale de verdad (0 = no se sabe)
+
     bool sonando() const { return m_salida != nullptr; }
     bool grabando() const { return m_grabando; }
     bool llegoAlFin() const { return m_alFin.load(); }
@@ -82,6 +88,7 @@ public:
 
 private:
     bool abrirSalida();
+    bool abrirSalida(int dispositivo);
     bool abrirEntrada();
     void leerMicrofono();
     void medirRetraso();
@@ -95,6 +102,8 @@ private:
     void *m_entrada = nullptr;
     std::thread m_hilo;
     std::string m_error;
+    int m_dispositivo = 0;
+    int m_real = 0;
     bool m_grabando = false;
     std::atomic<int64_t> m_posicion{0};
     std::atomic<int64_t> m_ir{-1};

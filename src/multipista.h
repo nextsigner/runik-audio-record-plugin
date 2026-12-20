@@ -26,6 +26,7 @@ class Multipista : public QObject
     Q_PROPERTY(int cargando READ cargando NOTIFY cargandoChanged)
     Q_PROPERTY(int ajuste READ ajuste WRITE setAjuste NOTIFY ajusteChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(int salida READ salida WRITE setSalida NOTIFY salidaChanged)
 
 public:
     explicit Multipista(QObject *parent = nullptr);
@@ -40,6 +41,13 @@ public:
     int ajuste() const { return m_ajuste; }
     void setAjuste(int ms);
     QString error() const { return m_error; }
+    int salida() const { return m_mezclador.dispositivo(); }
+    void setSalida(int id);
+
+    // Salidas de audio conectadas: [{id, clave, tipo, texto}]. "clave" no cambia al reconectar.
+    Q_INVOKABLE QVariantList salidas() const;
+    // Por dónde está sonando de verdad (id), o 0
+    Q_INVOKABLE int suenaPor() const { return m_reproduciendo ? m_mezclador.dispositivoReal() : 0; }
 
     // Pistas. agregar() devuelve el id enseguida; avisa con "cargada" cuando está lista
     Q_INVOKABLE int agregar(const QString &archivo, int inicio = 0, qreal volumen = 1);
@@ -70,6 +78,7 @@ signals:
     void cargandoChanged();
     void ajusteChanged();
     void errorChanged();
+    void salidaChanged();
     void cargada(int id, int duracion);
     void noCargada(int id, const QString &error);
     void grabada(int id, const QString &archivo, int inicio, int duracion);

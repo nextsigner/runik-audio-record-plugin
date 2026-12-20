@@ -146,10 +146,21 @@ static void cerrar(void *&f)
 
 bool Mezclador::abrirSalida()
 {
+    if (abrirSalida(m_dispositivo))
+        return true;
+    // La elegida ya no está (ej. se desconectó el Bluetooth): por la normal
+    return m_dispositivo != 0 && abrirSalida(0);
+}
+
+bool Mezclador::abrirSalida(int dispositivo)
+{
+    m_real = 0;
     AAudioStreamBuilder *b = nullptr;
     aaudio_result_t r = AAudio_createStreamBuilder(&b);
     if (r == AAUDIO_OK) {
         AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_OUTPUT);
+        if (dispositivo != 0)
+            AAudioStreamBuilder_setDeviceId(b, dispositivo);
         AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT);
         AAudioStreamBuilder_setChannelCount(b, 2);
         AAudioStreamBuilder_setSampleRate(b, Sonido::kFrecuencia);
@@ -162,6 +173,7 @@ bool Mezclador::abrirSalida()
         AAudioStreamBuilder_delete(b);
         if (r == AAUDIO_OK) {
             m_salida = f;
+            m_real = AAudioStream_getDeviceId(f);
             if (AAudioStream_getSampleRate(f) != Sonido::kFrecuencia)
                 r = AAUDIO_ERROR_INVALID_RATE;
             // Cuatro ráfagas: más seguro contra cortes; el retraso se mide y se corrige al grabar

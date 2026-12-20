@@ -6,6 +6,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QPermissions>
+#include <QStringList>
+#include <QVariantMap>
 #include <QUrl>
 #include <algorithm>
 #include <cmath>
@@ -142,6 +144,93 @@ void Multipista::recortar(int id, int desde, int hasta)
         publicar();
     }
 }
+
+// ---------- Salida de audio ----------
+
+void Multipista::setSalida(int id)
+{
+    if (id == m_mezclador.dispositivo())
+        return;
+    m_mezclador.ponerDispositivo(id);
+    emit salidaChanged();
+    // Si suena, se pasa enseguida. Grabando no: se correría la voz; vale para la próxima
+    if (m_reproduciendo && !m_grabando) {
+        const int64_t p = m_mezclador.posicion();
+        if (!m_mezclador.reproducir(p)) {
+            pausar();
+            fallar(QString::fromStdString(m_mezclador.error()));
+        }
+    }
+}
+
+#ifdef Q_OS_ANDROID
+#include <QJniEnvironment>
+#include <QJniObject>
+
+// Constantes de android.media.AudioDeviceInfo (como en runik-acm-plugin)
+static QString tipoDeSalida(int t)
+{
+    switch (t) {
+    case 2: return QStringLiteral("parlante");
+    case 3: case 4: return QStringLiteral("auricular");
+    case 8: case 23: case 26: case 27: case 30: return QStringLiteral("bluetooth");
+    case 11: case 12: case 22: return QStringLiteral("usb");
+    case 9: case 10: case 29: return QStringLiteral("hdmi");
+    case 5: case 6: case 13: case 14: case 19: case 20: case 21: case 25: return QStringLiteral("otra");
+    default: return QString();
+    }
+}
+
+QVariantList Multipista::salidas() const
+{
+    QVariantList lista;
+    QJniEnvironment env;
+    const QJniObject contexto = QNativeInterface::QAndroidApplication::context();
+    const QJniObject servicio = contexto.callObjectMethod(
+        "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;",
+        QJniObject::fromString(QStringLiteral("audio")).object<jstring>());
+    if (!servicio.isValid())
+        return lista;
+    const QJniObject aparatos = servicio.callObjectMethod(       // GET_DEVICES_OUTPUTS = 2
+        "getDevices", "(I)[Landroid/media/AudioDeviceInfo;", jint(2));
+    if (!aparatos.isValid())
+        return lista;
+    jobjectArray arreglo = static_cast<jobjectArray>(aparatos.object());
+    const jsize n = env->GetArrayLength(arreglo);
+    QStringList claves;
+    for (jsize i = 0; i < n; ++i) {
+        const QJniObject a = QJniObject::fromLocalRef(env->GetObjectArrayElement(arreglo, i));
+        const int t = a.callMethod<jint>("getType");
+        const QString tipo = tipoDeSalida(t);
+        if (tipo.isEmpty())
+            continue;
+        const QJniObject pn = a.callObjectMethod("getProductName", "()Ljava/lang/CharSequence;");
+        const QString nombre = pn.isValid() ? pn.toString().trimmed() : QString();
+        QString texto, clave;
+        if (tipo == QLatin1String("parlante")) {
+            texto = QStringLiteral("Parlante del celular");
+            clave = tipo;
+        } else {
+            texto = tipo == QLatin1String("auricular") ? QStringLiteral("Auriculares con cable")
+                  : tipo == QLatin1String("bluetooth") ? QStringLiteral("Bluetooth ") + nombre
+                  : tipo == QLatin1String("usb") ? QStringLiteral("USB ") + nombre
+                  : tipo == QLatin1String("hdmi") ? QStringLiteral("HDMI ") + nombre
+                  : QStringLiteral("Salida ") + nombre;
+            clave = tipo + QString::number(t) + QLatin1Char(':') + nombre;
+        }
+        if (claves.contains(clave))          // Android repite algunos (ej. el Bluetooth por varios perfiles)
+            continue;
+        claves << clave;
+        lista.append(QVariantMap{{QStringLiteral("id"), a.callMethod<jint>("getId")},
+                                 {QStringLiteral("clave"), clave},
+                                 {QStringLiteral("tipo"), tipo},
+                                 {QStringLiteral("texto"), texto.trimmed()}});
+    }
+    return lista;
+}
+#else
+QVariantList Multipista::salidas() const { return {}; }
+#endif
 
 void Multipista::volumen(int id, qreal valor)
 {
@@ -336,7 +425,12 @@ void Multipista::revisar()
     } else if (m_mezclador.perdida()) {
         // Se conectó o desconectó un auricular: se sigue por la salida nueva
         const int64_t p = m_mezclador.posicion();
-        if (++m_reaperturas > 5 || !m_mezclador.reproducir(p)) {
+        if (++m_reaperturas > 5 && m_mezclador.dispositivo() != 0) {
+            m_mezclador.ponerDispositivo(0);       // la elegida no anda: por la normal
+            m_reaperturas = 0;
+            emit salidaChanged();
+        }
+        if (m_reaperturas > 5 || !m_mezclador.reproducir(p)) {
             pausar();
             fallar(QStringLiteral("Se perdió la salida de audio"));
             return;
