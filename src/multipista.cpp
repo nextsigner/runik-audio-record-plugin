@@ -156,12 +156,31 @@ void Multipista::recortar(int id, int desde, int hasta)
 
 void Multipista::efectos(int id, int reverb, int eq, int compresion)
 {
+    QVariantMap m;
+    m[QStringLiteral("reverb")] = reverb;
+    m[QStringLiteral("eq")] = eq;
+    m[QStringLiteral("comp")] = compresion;
+    efectosVoz(id, m);
+}
+
+void Multipista::efectosVoz(int id, const QVariantMap &n)
+{
+    auto nivel = [&n](const char *k) { return std::clamp(n.value(QLatin1String(k)).toInt(), 0, 5); };
+    Efectos e;
+    e.reverb = nivel("reverb");
+    e.eq = nivel("eq");
+    e.comp = nivel("comp");
+    e.afinacion = nivel("afinacion");
+    e.eses = nivel("eses");
+    e.puerta = nivel("puerta");
+    e.doble = nivel("doble");
+    pedirEfectos(id, e);
+}
+
+void Multipista::pedirEfectos(int id, const Efectos &e)
+{
     if (!buscar(id))
         return;
-    Efectos e;
-    e.reverb = std::clamp(reverb, 0, 5);
-    e.eq = std::clamp(eq, 0, 5);
-    e.comp = std::clamp(compresion, 0, 5);
     ConEfectos &x = m_efectos[id];
     if (e == x.pedidos)
         return;

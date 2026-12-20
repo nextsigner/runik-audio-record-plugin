@@ -14,6 +14,7 @@
 #include "efectos.h"
 
 #include <QHash>
+#include <QVariantMap>
 
 // Tipo QML "Multipista" (import runik.AudioRecord). Ver README.md
 // Varias pistas que suenan juntas, sin correrse, y grabación encima de ellas.
@@ -64,6 +65,8 @@ public:
     // Efectos para voces, cada uno de 0 (apagado) a 5. Se preparan en otro hilo y avisan con
     // procesada(id, duracion): la duración crece por la cola de la reverberación. No cambia el archivo.
     Q_INVOKABLE void efectos(int id, int reverb, int eq, int compresion);
+    // Todos los efectos: {reverb, eq, comp, afinacion, eses, puerta, doble}. Los que faltan, apagados. Desde la 1.6.0
+    Q_INVOKABLE void efectosVoz(int id, const QVariantMap &niveles);
     Q_INVOKABLE void volumen(int id, qreal valor);
     Q_INVOKABLE void silenciar(int id, bool si);
     // Picos de la onda, de 0 a 1: "cantidad" valores entre dos momentos del audio
@@ -123,6 +126,7 @@ private:
         int vuelta = 0;                           // para descartar un proceso viejo
     };
     void procesar(int id);
+    void pedirEfectos(int id, const Efectos &e);
     QHash<int, ConEfectos> m_efectos;
     int m_procesando = 0;
 

@@ -12,9 +12,17 @@ struct Efectos
     int reverb = 0;        // reverberación: de una pieza chica (1) a una sala grande (5)
     int eq = 0;            // ecualización: saca graves que embarran y suma presencia y aire
     int comp = 0;          // compresión: empareja lo fuerte y lo suave para que la voz se oiga pareja
+    int afinacion = 0;     // lleva cada nota a la más cercana: de suave y natural (1) a robótica (5)
+    int eses = 0;          // baja las "s" y "ch" que silban
+    int puerta = 0;        // calla el ruido de fondo y las respiraciones entre frases
+    int doble = 0;         // suma copias levemente corridas: voz más gruesa, en estéreo
 
-    bool nada() const { return reverb <= 0 && eq <= 0 && comp <= 0; }
-    bool operator==(const Efectos &o) const { return reverb == o.reverb && eq == o.eq && comp == o.comp; }
+    bool nada() const { return reverb <= 0 && eq <= 0 && comp <= 0 && afinacion <= 0 && eses <= 0 && puerta <= 0 && doble <= 0; }
+    bool operator==(const Efectos &o) const
+    {
+        return reverb == o.reverb && eq == o.eq && comp == o.comp && afinacion == o.afinacion
+               && eses == o.eses && puerta == o.puerta && doble == o.doble;
+    }
     bool operator!=(const Efectos &o) const { return !(*this == o); }
 };
 
