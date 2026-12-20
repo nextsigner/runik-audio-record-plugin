@@ -102,7 +102,7 @@ Varias pistas que suenan juntas sin correrse, y grabación de voces encima. Se c
 | `reproducir()`, `pausar()`, `ir(posicion)` | Reproducción. |
 | `grabar(archivo)` | Suena todo desde `posicion` y graba el micrófono. |
 | `detener()` | Corta. Si grababa, guarda la voz, la suma como pista y avisa con `grabada(id, archivo, inicio, duracion)`. |
-| `exportar(archivo)` | Guarda la mezcla en un WAV estéreo. Avisa con `exportada(archivo, ok)`. |
+| `exportar(archivo)` | Guarda la mezcla: en MP3 de 192 kbps si el nombre termina en `.mp3` (desde la 1.4.0), si no en WAV estéreo. Avisa con `exportada(archivo, ok)`. |
 | `onda(id, desde, hasta, cantidad)` | Picos de 0 a 1 para dibujar la onda. |
 
 Propiedades: `reproduciendo`, `grabando`, `posicion`, `duracion`, `nivel` (micrófono), `cargando` (cuántas
@@ -129,4 +129,4 @@ Sube y baja archivos por HTTP sin cargarlos en QML:
 ## Licencias
 
 Para leer mp3, wav y flac usa [dr_libs](https://github.com/mackron/dr_libs), de dominio público o MIT-0
-(`dr_libs/LICENSE`).
+(`dr_libs/LICENSE`). Para escribir mp3 usa [shine](https://github.com/toots/shine), LGPL 2 (`shine/COPYING`).

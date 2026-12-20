@@ -1,0 +1,1 @@
+shine (https://github.com/toots/shine, commit bc6e189), codificador MP3. Licencia LGPL 2 (COPYING).

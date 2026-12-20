@@ -1,4 +1,5 @@
 #include "multipista.h"
+#include "mp3.h"
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -461,17 +462,22 @@ void Multipista::exportar(const QString &archivo)
         constexpr int kParte = 4096;
         std::vector<float> f(kParte * 2);
         std::vector<int16_t> d(kParte * 2);
+        // .mp3 -> MP3 de 192 kbps; cualquier otro -> WAV
+        const bool mp3 = destino.endsWith(QLatin1String(".mp3"), Qt::CaseInsensitive);
         EscritorWav w;
-        bool ok = w.abrir(ruta, 2, Sonido::kFrecuencia);
+        EscritorMp3 m;
+        bool ok = mp3 ? m.abrir(ruta, 2, Sonido::kFrecuencia) : w.abrir(ruta, 2, Sonido::kFrecuencia);
         const int64_t fin = escena->fin();
         for (int64_t p = 0; ok && p < fin && !m_cancelar.load(); p += kParte) {
             const int n = int(std::min<int64_t>(kParte, fin - p));
             escena->mezclar(p, f.data(), n);
             for (int i = 0; i < n * 2; ++i)
                 d[size_t(i)] = int16_t(std::lround(f[size_t(i)] * 32767.0f));
-            ok = w.escribir(d.data(), size_t(n) * 2);
+            ok = mp3 ? m.escribir(d.data(), size_t(n)) : w.escribir(d.data(), size_t(n) * 2);
         }
-        ok = w.cerrar() && ok && !m_cancelar.load();
+        ok = (mp3 ? m.cerrar() : w.cerrar()) && ok && !m_cancelar.load();
+        if (!ok)
+            QFile::remove(destino);
         QMetaObject::invokeMethod(this, [this, destino, ok]() { emit exportada(destino, ok); },
                                   Qt::QueuedConnection);
     });

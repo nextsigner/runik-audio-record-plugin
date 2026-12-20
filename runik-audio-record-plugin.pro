@@ -12,9 +12,15 @@ QMAKE_CXXFLAGS_RELEASE -= -Oz -O2
 QMAKE_CXXFLAGS_RELEASE += -O3
 
 HEADERS += src/microfono.h src/audiorecordqml.h src/sonido.h src/mezclador.h \
-           src/multipista.h src/transferencia.h src/plugin.h
+           src/multipista.h src/transferencia.h src/plugin.h src/mp3.h
 SOURCES += src/microfono.cpp src/audiorecordqml.cpp src/sonido.cpp src/mezclador.cpp \
-           src/multipista.cpp src/transferencia.cpp src/plugin.cpp
+           src/multipista.cpp src/transferencia.cpp src/plugin.cpp src/mp3.cpp
+# Codificador MP3 (shine, LGPL 2: ver shine/COPYING)
+SOURCES += $$files(shine/*.c)
+QMAKE_CFLAGS += -fsigned-char -funroll-loops
+QMAKE_CFLAGS_RELEASE -= -Oz -O2
+QMAKE_CFLAGS_RELEASE += -O3
+
 OTHER_FILES += plugin.json README.md compilar.sh main.qml
 
 android {
