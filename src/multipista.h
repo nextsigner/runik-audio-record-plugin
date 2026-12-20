@@ -80,6 +80,8 @@ public:
     Q_INVOKABLE void detener();       // corta; si grababa, guarda la voz como pista nueva
     // Guarda la mezcla de todo en un WAV estéreo. Avisa con "exportada"
     Q_INVOKABLE void exportar(const QString &archivo);
+    // MP3 con datos: {autor, titulo, numero, album, genero, comentario}. Desde la 1.7.0
+    Q_INVOKABLE void exportarMp3(const QString &archivo, const QVariantMap &datos);
 
 signals:
     void estadoChanged();

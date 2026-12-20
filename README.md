@@ -105,6 +105,7 @@ Varias pistas que suenan juntas sin correrse, y grabación de voces encima. Se c
 | `grabar(archivo)` | Suena todo desde `posicion` y graba el micrófono. |
 | `detener()` | Corta. Si grababa, guarda la voz, la suma como pista y avisa con `grabada(id, archivo, inicio, duracion)`. |
 | `exportar(archivo)` | Guarda la mezcla: en MP3 de 192 kbps si el nombre termina en `.mp3` (desde la 1.4.0), si no en WAV estéreo. Avisa con `exportada(archivo, ok)`. |
+| `exportarMp3(archivo, {autor, titulo, numero, album, genero, comentario})` | MP3 con esos datos (ID3v2.3), los que no estén vacíos. Desde la 1.7.0. |
 | `onda(id, desde, hasta, cantidad)` | Picos de 0 a 1 para dibujar la onda. |
 
 Propiedades: `reproduciendo`, `grabando`, `posicion`, `duracion`, `nivel` (micrófono), `cargando` (cuántas

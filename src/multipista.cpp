@@ -527,6 +527,20 @@ void Multipista::revisar()
 
 void Multipista::exportar(const QString &archivo)
 {
+    exportarMp3(archivo, {});
+}
+
+void Multipista::exportarMp3(const QString &archivo, const QVariantMap &datos)
+{
+    auto dato = [&datos](const char *k) { return datos.value(QLatin1String(k)).toString().trimmed().left(500).toStdString(); };
+    DatosMp3 dm;
+    dm.autor = dato("autor");
+    dm.titulo = dato("titulo");
+    dm.numero = dato("numero");
+    dm.album = dato("album");
+    dm.genero = dato("genero");
+    dm.comentario = dato("comentario");
+    const std::vector<unsigned char> id3 = etiquetaId3(dm);
     const QString destino = rutaLocal(archivo);
     if (m_duracion <= 0 || !QDir().mkpath(QFileInfo(destino).absolutePath())) {
         emit exportada(destino, false);
@@ -534,7 +548,7 @@ void Multipista::exportar(const QString &archivo)
     }
     const std::string ruta = rutaC(destino);
     auto escena = std::make_shared<const Escena>(m_escena);
-    enOtroHilo([this, escena, ruta, destino]() {
+    enOtroHilo([this, escena, ruta, destino, id3]() {
         constexpr int kParte = 4096;
         std::vector<float> f(kParte * 2);
         std::vector<int16_t> d(kParte * 2);
@@ -542,7 +556,7 @@ void Multipista::exportar(const QString &archivo)
         const bool mp3 = destino.endsWith(QLatin1String(".mp3"), Qt::CaseInsensitive);
         EscritorWav w;
         EscritorMp3 m;
-        bool ok = mp3 ? m.abrir(ruta, 2, Sonido::kFrecuencia) : w.abrir(ruta, 2, Sonido::kFrecuencia);
+        bool ok = mp3 ? m.abrir(ruta, 2, Sonido::kFrecuencia, 192, id3) : w.abrir(ruta, 2, Sonido::kFrecuencia);
         const int64_t fin = escena->fin();
         for (int64_t p = 0; ok && p < fin && !m_cancelar.load(); p += kParte) {
             const int n = int(std::min<int64_t>(kParte, fin - p));
