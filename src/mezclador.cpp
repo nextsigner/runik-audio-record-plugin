@@ -11,10 +11,12 @@ int64_t Escena::fin() const
     int64_t f = 0;
     for (const Pista &p : pistas) {
         if (p.sonido)
-            f = std::max(f, p.inicio + p.sonido->cuadros());
+            f = std::max(f, p.inicio + p.hasta());
     }
     return f;
 }
+
+static constexpr int64_t kFundido = Sonido::kFrecuencia / 200;
 
 void Escena::mezclar(int64_t desde, float *salida, int cuadros) const
 {
@@ -22,8 +24,9 @@ void Escena::mezclar(int64_t desde, float *salida, int cuadros) const
     for (const Pista &p : pistas) {
         if (p.callada || !p.sonido)
             continue;
-        const int64_t a = std::max(desde, p.inicio);
-        const int64_t b = std::min(desde + cuadros, p.inicio + p.sonido->cuadros());
+        const int64_t pd = p.desde(), ph = p.hasta();
+        const int64_t a = std::max(desde, p.inicio + pd);
+        const int64_t b = std::min(desde + cuadros, p.inicio + ph);
         if (a >= b)
             continue;
         const float g = p.volumen / 32768.0f;
@@ -31,8 +34,15 @@ void Escena::mezclar(int64_t desde, float *salida, int cuadros) const
         const int c = p.sonido->canales;
         const int16_t *d = p.sonido->datos.data() + (a - p.inicio) * c;
         for (int64_t i = a; i < b; ++i, s += 2, d += c) {
-            s[0] += d[0] * g;
-            s[1] += d[c - 1] * g;
+            float v = g;
+            // En los cortes, 5 ms de fundido para que no haga un clic
+            const int64_t k = i - p.inicio;
+            if (pd > 0 && k - pd < kFundido)
+                v *= float(k - pd) / kFundido;
+            if (ph < p.sonido->cuadros() && ph - 1 - k < kFundido)
+                v *= float(ph - 1 - k) / kFundido;
+            s[0] += d[0] * v;
+            s[1] += d[c - 1] * v;
         }
     }
     // Muchas pistas juntas pueden pasarse del máximo: se redondean en vez de recortarse

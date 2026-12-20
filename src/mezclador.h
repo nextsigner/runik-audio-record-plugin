@@ -1,6 +1,7 @@
 #ifndef MEZCLADOR_H
 #define MEZCLADOR_H
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -19,8 +20,19 @@ struct Escena
         int id = 0;
         std::shared_ptr<const Sonido> sonido;
         int64_t inicio = 0;        // cuadro del proyecto donde empieza (puede ser negativo)
+        // Solo suena esta parte del sonido, en cuadros desde su comienzo. -1 = hasta el final
+        int64_t corteDesde = 0;
+        int64_t corteHasta = -1;
         float volumen = 1;
         bool callada = false;
+
+        int64_t desde() const { return sonido ? std::clamp<int64_t>(corteDesde, 0, sonido->cuadros()) : 0; }
+        int64_t hasta() const
+        {
+            if (!sonido)
+                return 0;
+            return corteHasta < 0 ? sonido->cuadros() : std::clamp(corteHasta, desde(), sonido->cuadros());
+        }
     };
     std::vector<Pista> pistas;
 

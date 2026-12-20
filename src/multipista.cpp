@@ -134,6 +134,15 @@ void Multipista::mover(int id, int inicio)
     }
 }
 
+void Multipista::recortar(int id, int desde, int hasta)
+{
+    if (Escena::Pista *p = buscar(id)) {
+        p->corteDesde = aCuadros(std::max(0, desde));
+        p->corteHasta = hasta < 0 ? -1 : aCuadros(hasta);
+        publicar();
+    }
+}
+
 void Multipista::volumen(int id, qreal valor)
 {
     if (Escena::Pista *p = buscar(id)) {

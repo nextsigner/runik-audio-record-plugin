@@ -46,6 +46,8 @@ public:
     Q_INVOKABLE void quitar(int id);
     Q_INVOKABLE void limpiar();
     Q_INVOKABLE void mover(int id, int inicio);
+    // Solo suena la parte del audio entre "desde" y "hasta" (-1 = hasta el final). No cambia el archivo
+    Q_INVOKABLE void recortar(int id, int desde, int hasta = -1);
     Q_INVOKABLE void volumen(int id, qreal valor);
     Q_INVOKABLE void silenciar(int id, bool si);
     // Picos de la onda, de 0 a 1: "cantidad" valores entre dos momentos del audio

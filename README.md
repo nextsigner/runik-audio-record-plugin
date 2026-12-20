@@ -96,6 +96,7 @@ Varias pistas que suenan juntas sin correrse, y grabación de voces encima. Se c
 | `agregar(archivo, inicio, volumen)` | Suma una pista (mp3, wav o flac, hasta 20 minutos). Devuelve su `id` y avisa con `cargada(id, duracion)` o `noCargada(id, error)`. |
 | `quitar(id)`, `limpiar()` | Saca una pista, o todas. |
 | `mover(id, inicio)`, `volumen(id, valor)`, `silenciar(id, si)` | Cambian una pista, también mientras suena. Volumen de 0 a 4. |
+| `recortar(id, desde, hasta)` | Solo suena esa parte del audio (`hasta` -1 = hasta el final). `inicio` sigue siendo el lugar del audio entero. No cambia el archivo. Desde la versión 1.2.0. |
 | `reproducir()`, `pausar()`, `ir(posicion)` | Reproducción. |
 | `grabar(archivo)` | Suena todo desde `posicion` y graba el micrófono. |
 | `detener()` | Corta. Si grababa, guarda la voz, la suma como pista y avisa con `grabada(id, archivo, inicio, duracion)`. |
