@@ -11,6 +11,9 @@
 #include <thread>
 
 #include "mezclador.h"
+#include "efectos.h"
+
+#include <QHash>
 
 // Tipo QML "Multipista" (import runik.AudioRecord). Ver README.md
 // Varias pistas que suenan juntas, sin correrse, y grabación encima de ellas.
@@ -26,6 +29,7 @@ class Multipista : public QObject
     Q_PROPERTY(int cargando READ cargando NOTIFY cargandoChanged)
     Q_PROPERTY(int ajuste READ ajuste WRITE setAjuste NOTIFY ajusteChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(int procesando READ procesando NOTIFY procesandoChanged)
     Q_PROPERTY(int salida READ salida WRITE setSalida NOTIFY salidaChanged)
 
 public:
@@ -41,6 +45,7 @@ public:
     int ajuste() const { return m_ajuste; }
     void setAjuste(int ms);
     QString error() const { return m_error; }
+    int procesando() const { return m_procesando; }
     int salida() const { return m_mezclador.dispositivo(); }
     void setSalida(int id);
 
@@ -56,6 +61,9 @@ public:
     Q_INVOKABLE void mover(int id, int inicio);
     // Solo suena la parte del audio entre "desde" y "hasta" (-1 = hasta el final). No cambia el archivo
     Q_INVOKABLE void recortar(int id, int desde, int hasta = -1);
+    // Efectos para voces, cada uno de 0 (apagado) a 5. Se preparan en otro hilo y avisan con
+    // procesada(id, duracion): la duración crece por la cola de la reverberación. No cambia el archivo.
+    Q_INVOKABLE void efectos(int id, int reverb, int eq, int compresion);
     Q_INVOKABLE void volumen(int id, qreal valor);
     Q_INVOKABLE void silenciar(int id, bool si);
     // Picos de la onda, de 0 a 1: "cantidad" valores entre dos momentos del audio
@@ -79,6 +87,8 @@ signals:
     void ajusteChanged();
     void errorChanged();
     void salidaChanged();
+    void procesandoChanged();
+    void procesada(int id, int duracion);
     void cargada(int id, int duracion);
     void noCargada(int id, const QString &error);
     void grabada(int id, const QString &archivo, int inicio, int duracion);
@@ -106,6 +116,15 @@ private:
     void setCargando(int n);
     void setError(const QString &e);
     void fallar(const QString &e);
+
+    struct ConEfectos {
+        std::shared_ptr<const Sonido> original;   // tal como se leyó o se grabó
+        Efectos pedidos;
+        int vuelta = 0;                           // para descartar un proceso viejo
+    };
+    void procesar(int id);
+    QHash<int, ConEfectos> m_efectos;
+    int m_procesando = 0;
 
     Mezclador m_mezclador;
     Escena m_escena;

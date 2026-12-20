@@ -107,8 +107,12 @@ int Multipista::agregar(const QString &archivo, int inicio, qreal volumen)
                 return;
             }
             p->sonido = s;
+            ConEfectos &x = m_efectos[id];
+            x.original = s;
             publicar();
             emit cargada(id, aMs(s->cuadros()));
+            if (!x.pedidos.nada())
+                procesar(id);
         }, Qt::QueuedConnection);
     });
     return id;
@@ -118,6 +122,7 @@ void Multipista::quitar(int id)
 {
     auto &v = m_escena.pistas;
     v.erase(std::remove_if(v.begin(), v.end(), [id](const Escena::Pista &p) { return p.id == id; }), v.end());
+    m_efectos.remove(id);
     publicar();
 }
 
@@ -125,6 +130,7 @@ void Multipista::limpiar()
 {
     pausar();
     m_escena.pistas.clear();
+    m_efectos.clear();
     publicar();
     ir(0);
 }
@@ -144,6 +150,56 @@ void Multipista::recortar(int id, int desde, int hasta)
         p->corteHasta = hasta < 0 ? -1 : aCuadros(hasta);
         publicar();
     }
+}
+
+// ---------- Efectos ----------
+
+void Multipista::efectos(int id, int reverb, int eq, int compresion)
+{
+    if (!buscar(id))
+        return;
+    Efectos e;
+    e.reverb = std::clamp(reverb, 0, 5);
+    e.eq = std::clamp(eq, 0, 5);
+    e.comp = std::clamp(compresion, 0, 5);
+    ConEfectos &x = m_efectos[id];
+    if (e == x.pedidos)
+        return;
+    x.pedidos = e;
+    if (x.original)                   // si todavía se está leyendo, se aplican al terminar
+        procesar(id);
+}
+
+void Multipista::procesar(int id)
+{
+    ConEfectos &x = m_efectos[id];
+    const int vuelta = ++x.vuelta;
+    if (x.pedidos.nada()) {
+        if (Escena::Pista *p = buscar(id)) {
+            p->sonido = x.original;
+            publicar();
+            emit procesada(id, aMs(x.original->cuadros()));
+        }
+        return;
+    }
+    m_procesando++;
+    emit procesandoChanged();
+    const std::shared_ptr<const Sonido> original = x.original;
+    const Efectos e = x.pedidos;
+    enOtroHilo([this, id, vuelta, original, e]() {
+        std::shared_ptr<Sonido> r = aplicarEfectos(*original, e, m_cancelar);
+        QMetaObject::invokeMethod(this, [this, id, vuelta, r]() {
+            m_procesando--;
+            emit procesandoChanged();
+            Escena::Pista *p = buscar(id);
+            auto x = m_efectos.find(id);
+            if (!r || !p || x == m_efectos.end() || x->vuelta != vuelta)
+                return;               // se quitó o se pidió otra cosa mientras tanto
+            p->sonido = r;
+            publicar();
+            emit procesada(id, aMs(r->cuadros()));
+        }, Qt::QueuedConnection);
+    });
 }
 
 // ---------- Salida de audio ----------
@@ -403,6 +459,7 @@ void Multipista::detener()
     p.inicio = t.inicio;
     p.sonido = s;
     m_escena.pistas.push_back(p);
+    m_efectos[p.id].original = s;
     publicar();
     setEstado(false, false);
     emit grabada(p.id, m_archivo, aMs(t.inicio), aMs(s->cuadros()));
