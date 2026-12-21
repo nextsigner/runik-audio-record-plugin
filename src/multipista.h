@@ -74,6 +74,9 @@ public:
     Q_INVOKABLE void efectos(int id, int reverb, int eq, int compresion);
     // Todos los efectos: {reverb, eq, comp, afinacion, eses, puerta, doble}. Los que faltan, apagados. Desde la 1.6.0
     Q_INVOKABLE void efectosVoz(int id, const QVariantMap &niveles);
+    // Une dos pistas en un WAV nuevo, cada una en su lugar, con su volumen, sus efectos y sus cortes.
+    // Avisa con unida(archivo, inicio, ok): "inicio" es donde empieza el audio unido. Desde la 1.9.0
+    Q_INVOKABLE void unir(int id1, int id2, const QString &archivo);
     Q_INVOKABLE void volumen(int id, qreal valor);
     Q_INVOKABLE void silenciar(int id, bool si);
     // Picos de la onda, de 0 a 1: "cantidad" valores entre dos momentos del audio
@@ -101,6 +104,7 @@ signals:
     void salidaChanged();
     void procesandoChanged();
     void monitorChanged();
+    void unida(const QString &archivo, int inicio, bool ok);
     void procesada(int id, int duracion);
     void cargada(int id, int duracion);
     void noCargada(int id, const QString &error);

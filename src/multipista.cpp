@@ -221,6 +221,50 @@ void Multipista::procesar(int id)
     });
 }
 
+// ---------- Unir dos pistas ----------
+
+void Multipista::unir(int id1, int id2, const QString &archivo)
+{
+    const Escena::Pista *a = buscar(id1), *b = buscar(id2);
+    const QString destino = rutaLocal(archivo);
+    if (!a || !b || !a->sonido || !b->sonido || id1 == id2) {
+        emit unida(destino, 0, false);
+        return;
+    }
+    const Escena::Pista pa = *a, pb = *b;
+    const int64_t ini = std::min(pa.inicio + pa.desde(), pb.inicio + pb.desde());
+    const std::string ruta = rutaC(destino);
+    QDir().mkpath(QFileInfo(destino).absolutePath());
+    enOtroHilo([this, pa, pb, ini, ruta, destino]() {
+        const int64_t fin = std::max(pa.inicio + pa.hasta(), pb.inicio + pb.hasta());
+        const int canales = std::max(pa.sonido->canales, pb.sonido->canales);
+        std::vector<float> m(size_t(fin - ini) * size_t(canales), 0.0f);
+        for (const Escena::Pista *p : {&pa, &pb}) {
+            const int c = p->sonido->canales;
+            const float g = p->volumen / 32768.0f;
+            for (int64_t k = p->desde(); k < p->hasta(); ++k) {
+                const int64_t o = p->inicio + k - ini;
+                for (int ch = 0; ch < canales; ++ch)
+                    m[size_t(o * canales + ch)] += p->sonido->datos[size_t(k * c + std::min(ch, c - 1))] * g;
+            }
+        }
+        std::vector<int16_t> d(m.size());
+        for (size_t i = 0; i < m.size(); ++i) {
+            float v = m[i];
+            const float x = std::fabs(v);
+            if (x > 0.9f)
+                v = std::copysign(0.9f + 0.1f * std::tanh((x - 0.9f) / 0.1f), v);
+            d[i] = int16_t(std::lround(v * 32767.0f));
+        }
+        EscritorWav w;
+        bool ok = w.abrir(ruta, canales, Sonido::kFrecuencia) && w.escribir(d.data(), d.size());
+        ok = w.cerrar() && ok && !m_cancelar.load();
+        const int inicio = aMs(ini);
+        QMetaObject::invokeMethod(this, [this, destino, inicio, ok]() { emit unida(destino, inicio, ok); },
+                                  Qt::QueuedConnection);
+    });
+}
+
 // ---------- Monitor ----------
 
 void Multipista::setVolumenMonitor(qreal v)
