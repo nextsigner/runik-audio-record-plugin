@@ -31,6 +31,8 @@ class Multipista : public QObject
     Q_PROPERTY(int ajuste READ ajuste WRITE setAjuste NOTIFY ajusteChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(int procesando READ procesando NOTIFY procesandoChanged)
+    Q_PROPERTY(bool monitor READ monitor WRITE setMonitor NOTIFY monitorChanged)
+    Q_PROPERTY(qreal volumenMonitor READ volumenMonitor WRITE setVolumenMonitor NOTIFY monitorChanged)
     Q_PROPERTY(int salida READ salida WRITE setSalida NOTIFY salidaChanged)
 
 public:
@@ -46,6 +48,11 @@ public:
     int ajuste() const { return m_ajuste; }
     void setAjuste(int ms);
     QString error() const { return m_error; }
+    // Monitor: la voz del micrófono por los auriculares mientras se canta. Desde la 1.8.0
+    bool monitor() const { return m_monitor; }
+    void setMonitor(bool si);
+    qreal volumenMonitor() const { return m_volMonitor; }
+    void setVolumenMonitor(qreal v);
     int procesando() const { return m_procesando; }
     int salida() const { return m_mezclador.dispositivo(); }
     void setSalida(int id);
@@ -93,6 +100,7 @@ signals:
     void errorChanged();
     void salidaChanged();
     void procesandoChanged();
+    void monitorChanged();
     void procesada(int id, int duracion);
     void cargada(int id, int duracion);
     void noCargada(int id, const QString &error);
@@ -128,9 +136,14 @@ private:
         int vuelta = 0;                           // para descartar un proceso viejo
     };
     void procesar(int id);
+    void prenderMonitor();
+    void enReposo();                  // sin reproducir: si el monitor está prendido, sigue sonando el micrófono
     void pedirEfectos(int id, const Efectos &e);
     QHash<int, ConEfectos> m_efectos;
     int m_procesando = 0;
+    bool m_monitor = false;
+    bool m_pidiendoPermiso = false;
+    qreal m_volMonitor = 0.8;
 
     Mezclador m_mezclador;
     Escena m_escena;

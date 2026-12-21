@@ -78,19 +78,38 @@ void Mezclador::generar(float *salida, int cuadros)
             m_escena = m_nueva;       // la anterior sigue en m_viejas: no se libera en este hilo
         m_candado.unlock();
     }
-    const int64_t i = m_ir.exchange(-1);
-    if (i >= 0) {
-        m_posicion.store(i);
-        m_alFin.store(false);
-    }
-    const int64_t pos = m_posicion.load();
-    if (!m_sinFin.load() && pos >= m_escena->fin()) {
+    if (m_soloMonitor.load()) {
         std::fill(salida, salida + cuadros * 2, 0.0f);
-        m_alFin.store(true);
+    } else {
+        const int64_t i = m_ir.exchange(-1);
+        if (i >= 0) {
+            m_posicion.store(i);
+            m_alFin.store(false);
+        }
+        const int64_t pos = m_posicion.load();
+        if (!m_sinFin.load() && pos >= m_escena->fin()) {
+            std::fill(salida, salida + cuadros * 2, 0.0f);
+            m_alFin.store(true);
+        } else {
+            m_escena->mezclar(pos, salida, cuadros);
+            m_posicion.store(pos + cuadros);
+        }
+    }
+    // El micrófono, si se está monitoreando
+    size_t r = m_leido.load(), w = m_escrito.load(std::memory_order_acquire);
+    if (!m_monitor.load()) {
+        m_leido.store(w);
         return;
     }
-    m_escena->mezclar(pos, salida, cuadros);
-    m_posicion.store(pos + cuadros);
+    if (w - r > size_t(Sonido::kFrecuencia / 10))        // atrasado más de 100 ms: se salta, para no oírse tarde
+        r = w - size_t(Sonido::kFrecuencia / 50);
+    const float g = m_volMonitor.load() / 32768.0f;
+    for (int k = 0; k < cuadros && r != w; ++k, ++r) {
+        const float v = m_anillo[r % kAnillo] * g;
+        salida[k * 2] = std::clamp(salida[k * 2] + v, -1.0f, 1.0f);
+        salida[k * 2 + 1] = std::clamp(salida[k * 2 + 1] + v, -1.0f, 1.0f);
+    }
+    m_leido.store(r);
 }
 
 Mezclador::Toma Mezclador::sacarToma()
@@ -236,6 +255,38 @@ bool Mezclador::reproducir(int64_t desde)
         m_error = std::string("No se pudo empezar a reproducir: ") + AAudio_convertResultToText(r);
         return false;
     }
+    if (m_monitor.load() && !empezarEntrada())
+        m_error.clear();              // sin micrófono igual se reproduce
+    return true;
+}
+
+bool Mezclador::empezarEntrada()
+{
+    if (!abrirEntrada())
+        return false;
+    m_primero = -1;
+    m_seguir.store(true);
+    m_hilo = std::thread(&Mezclador::leerMicrofono, this);
+    return true;
+}
+
+bool Mezclador::escucharSolo()
+{
+    parar();
+    m_error.clear();
+    m_perdida.store(false);
+    m_soloMonitor.store(true);
+    if (!abrirSalida()) {
+        m_soloMonitor.store(false);
+        return false;
+    }
+    const aaudio_result_t r = AAudioStream_requestStart(flujo(m_salida));
+    if (r != AAUDIO_OK || !empezarEntrada()) {
+        if (r != AAUDIO_OK)
+            m_error = std::string("No se pudo abrir la salida de audio: ") + AAudio_convertResultToText(r);
+        parar();
+        return false;
+    }
     return true;
 }
 
@@ -260,6 +311,7 @@ bool Mezclador::grabar(int64_t desde, int64_t ajuste)
         return false;
     }
     m_grabando = true;
+    m_tomando.store(true);
     m_alFin.store(false);
     m_perdida.store(false);
     m_sinFin.store(true);
@@ -284,6 +336,8 @@ void Mezclador::parar()
     cerrar(m_entrada);
     cerrar(m_salida);
     m_grabando = false;
+    m_tomando.store(false);
+    m_soloMonitor.store(false);
 }
 
 // AAudio dice qué cuadro salió por el parlante, y cuál entró por el micrófono, en un
@@ -301,7 +355,7 @@ void Mezclador::medirRetraso()
 
 void Mezclador::leerMicrofono()
 {
-    std::vector<int16_t> parte(Sonido::kFrecuencia / 50);     // 20 ms
+    std::vector<int16_t> parte(Sonido::kFrecuencia / 200);    // 5 ms: poca demora para el monitor
     const size_t tope = size_t(Sonido::kMaximoMinutos) * 60 * Sonido::kFrecuencia;
     int vueltas = 0;
     while (m_seguir.load()) {
@@ -314,16 +368,24 @@ void Mezclador::leerMicrofono()
         }
         if (n == 0)
             continue;
-        if (m_primero < 0)
-            m_primero = AAudioStream_getFramesRead(flujo(m_entrada)) - n;
-        m_toma.insert(m_toma.end(), parte.begin(), parte.begin() + n);
-        m_grabados.store(int64_t(m_toma.size()));
+        if (m_monitor.load()) {
+            size_t w = m_escrito.load();
+            for (int i = 0; i < n; ++i, ++w)
+                m_anillo[w % kAnillo] = parte[size_t(i)];
+            m_escrito.store(w, std::memory_order_release);
+        }
         int pico = 0;
         for (int i = 0; i < n; ++i)
             pico = std::max(pico, std::abs(int(parte[size_t(i)])));
         if (pico > m_pico.load())
             m_pico.store(pico);
-        if (++vueltas % 10 == 0 && m_medidas.size() < 200)
+        if (!m_tomando.load())
+            continue;                  // solo monitor: no se graba
+        if (m_primero < 0)
+            m_primero = AAudioStream_getFramesRead(flujo(m_entrada)) - n;
+        m_toma.insert(m_toma.end(), parte.begin(), parte.begin() + n);
+        m_grabados.store(int64_t(m_toma.size()));
+        if (++vueltas % 40 == 0 && m_medidas.size() < 200)
             medirRetraso();
         if (m_toma.size() >= tope) {
             m_error = "La grabación llegó al máximo de " + std::to_string(Sonido::kMaximoMinutos) + " minutos";
@@ -331,7 +393,7 @@ void Mezclador::leerMicrofono()
             return;
         }
     }
-    if (m_medidas.empty())
+    if (m_tomando.load() && m_medidas.empty())
         medirRetraso();
 }
 
@@ -343,6 +405,7 @@ bool Mezclador::reproducir(int64_t)
     return false;
 }
 bool Mezclador::grabar(int64_t, int64_t) { return reproducir(0); }
+bool Mezclador::escucharSolo() { return reproducir(0); }
 void Mezclador::parar() {}
 
 #endif

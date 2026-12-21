@@ -63,6 +63,12 @@ public:
     // Reproduce y graba. "ajuste": cuadros extra que se adelanta lo grabado.
     bool grabar(int64_t desde, int64_t ajuste);
     void parar();                     // corta el sonido y la grabación
+    // Monitor: lo que entra por el micrófono sale por los auriculares, con este volumen (0 a 4).
+    // Con el monitor prendido, reproducir() también abre el micrófono, y escucharSolo() lo deja
+    // sonando sin reproducir nada.
+    void ponerMonitor(bool si, float volumen) { m_monitor.store(si); m_volMonitor.store(volumen); }
+    bool escucharSolo();
+    bool soloMonitor() const { return m_soloMonitor.load(); }
     Toma sacarToma();                 // lo grabado, después de parar()
     void ir(int64_t posicion) { m_ir.store(posicion); }
     int64_t posicion() const { const int64_t i = m_ir.load(); return i >= 0 ? i : m_posicion.load(); }
@@ -90,6 +96,7 @@ private:
     bool abrirSalida();
     bool abrirSalida(int dispositivo);
     bool abrirEntrada();
+    bool empezarEntrada();            // abre el micrófono y el hilo que lo lee
     void leerMicrofono();
     void medirRetraso();
 
@@ -114,6 +121,16 @@ private:
     std::atomic<bool> m_cortada{false};
     std::atomic<int64_t> m_grabados{0};
     std::atomic<int> m_pico{0};
+
+    // Monitor: el hilo del micrófono escribe, el del audio lee (sin candados)
+    std::atomic<bool> m_monitor{false};
+    std::atomic<float> m_volMonitor{1};
+    std::atomic<bool> m_tomando{false};            // lo leído va a la grabación
+    std::atomic<bool> m_soloMonitor{false};        // salida abierta solo para el monitor
+    static constexpr size_t kAnillo = 1 << 14;
+    std::vector<int16_t> m_anillo = std::vector<int16_t>(kAnillo, 0);
+    std::atomic<size_t> m_escrito{0};
+    std::atomic<size_t> m_leido{0};
 
     // Grabación
     std::vector<int16_t> m_toma;

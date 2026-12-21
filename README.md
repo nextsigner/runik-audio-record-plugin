@@ -101,6 +101,7 @@ Varias pistas que suenan juntas sin correrse, y grabación de voces encima. Se c
 | `salida` | `id` de la salida por donde suena (0 = la que elija Android). Si está sonando, pasa enseguida; grabando, vale para la próxima. Si se desconecta, vuelve a la normal. Desde la 1.3.0. |
 | `efectos(id, reverb, eq, compresion)` | Efectos para voces, cada uno de 0 (apagado) a 5: reverberación (de una pieza chica a una sala grande), ecualización (saca graves que embarran, suma presencia y aire) y compresión (empareja lo fuerte y lo suave). Se preparan en otro hilo (`procesando` cuenta cuántos) y avisan con `procesada(id, duracion)`; la duración crece por la cola de la reverberación. No cambia el archivo. Desde la 1.5.0. |
 | `efectosVoz(id, {reverb, eq, comp, afinacion, eses, puerta, doble})` | Lo mismo con todos los efectos, de 0 a 5: además **afinación** (lleva cada nota a la más cercana de las 12; 1 suave, 5 robótica), **quita eses**, **puerta** de ruido y **doble** (copias corridas, voz más gruesa en estéreo). Los que faltan, apagados. Desde la 1.6.0. |
+| `monitor`, `volumenMonitor` | Monitor: lo que entra por el micrófono sale por los auriculares, también mientras se reproduce o se graba (no se graba si solo se monitorea). Volumen de 0 a 4. `nivel` muestra el micrófono. Desde la 1.8.0. |
 | `reproducir()`, `pausar()`, `ir(posicion)` | Reproducción. |
 | `grabar(archivo)` | Suena todo desde `posicion` y graba el micrófono. |
 | `detener()` | Corta. Si grababa, guarda la voz, la suma como pista y avisa con `grabada(id, archivo, inicio, duracion)`. |

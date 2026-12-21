@@ -221,6 +221,78 @@ void Multipista::procesar(int id)
     });
 }
 
+// ---------- Monitor ----------
+
+void Multipista::setVolumenMonitor(qreal v)
+{
+    v = std::clamp(v, 0.0, 4.0);
+    if (qFuzzyCompare(v + 1, m_volMonitor + 1))
+        return;
+    m_volMonitor = v;
+    m_mezclador.ponerMonitor(m_monitor, float(v));
+    emit monitorChanged();
+}
+
+void Multipista::setMonitor(bool si)
+{
+    if (si == m_monitor || (si && m_pidiendoPermiso))
+        return;
+    if (!si) {
+        m_monitor = false;
+        m_mezclador.ponerMonitor(false, float(m_volMonitor));
+        if (!m_reproduciendo && m_mezclador.soloMonitor()) {
+            m_reloj.stop();
+            m_mezclador.parar();
+            setNivel(0);
+        }
+        emit monitorChanged();
+        return;
+    }
+    const QMicrophonePermission permiso;
+    if (qApp->checkPermission(permiso) == Qt::PermissionStatus::Granted) {
+        prenderMonitor();
+        return;
+    }
+    m_pidiendoPermiso = true;
+    qApp->requestPermission(permiso, this, [this](const QPermission &p) {
+        m_pidiendoPermiso = false;
+        if (p.status() == Qt::PermissionStatus::Granted)
+            prenderMonitor();
+        else
+            fallar(QStringLiteral("Runik no tiene permiso para usar el micrófono. Se activa en Ajustes "
+                                  "de Android, Aplicaciones, Runik, Permisos."));
+    });
+}
+
+void Multipista::prenderMonitor()
+{
+    m_monitor = true;
+    m_mezclador.ponerMonitor(true, float(m_volMonitor));
+    emit monitorChanged();
+    if (m_grabando)
+        return;                       // ya está leyendo el micrófono
+    if (m_reproduciendo) {            // se vuelve a abrir, ahora con el micrófono
+        if (!m_mezclador.reproducir(m_mezclador.posicion())) {
+            pausar();
+            fallar(QString::fromStdString(m_mezclador.error()));
+        }
+        return;
+    }
+    enReposo();
+}
+
+void Multipista::enReposo()
+{
+    if (!m_monitor || m_reproduciendo || m_grabando)
+        return;
+    m_reaperturas = 0;
+    if (!m_mezclador.escucharSolo()) {
+        fallar(QString::fromStdString(m_mezclador.error()));
+        return;
+    }
+    m_reloj.start();
+}
+
 // ---------- Salida de audio ----------
 
 void Multipista::setSalida(int id)
@@ -230,7 +302,9 @@ void Multipista::setSalida(int id)
     m_mezclador.ponerDispositivo(id);
     emit salidaChanged();
     // Si suena, se pasa enseguida. Grabando no: se correría la voz; vale para la próxima
-    if (m_reproduciendo && !m_grabando) {
+    if (!m_reproduciendo && m_mezclador.soloMonitor()) {
+        enReposo();
+    } else if (m_reproduciendo && !m_grabando) {
         const int64_t p = m_mezclador.posicion();
         if (!m_mezclador.reproducir(p)) {
             pausar();
@@ -383,6 +457,7 @@ void Multipista::pausar()
     m_mezclador.parar();
     setPosicion(std::min(p, m_duracion));
     setEstado(false, false);
+    enReposo();
 }
 
 void Multipista::ir(int posicion)
@@ -461,6 +536,7 @@ void Multipista::detener()
 
     if (t.datos.empty()) {
         setEstado(false, false);
+        enReposo();
         fallar(motivo.isEmpty() ? QStringLiteral("No se grabó nada") : motivo);
         return;
     }
@@ -482,6 +558,7 @@ void Multipista::detener()
     publicar();
     setEstado(false, false);
     emit grabada(p.id, m_archivo, aMs(t.inicio), aMs(s->cuadros()));
+    enReposo();
     if (!guardado)
         fallar(QStringLiteral("No se pudo guardar la voz en ") + m_archivo);
     else if (!motivo.isEmpty())
@@ -490,6 +567,19 @@ void Multipista::detener()
 
 void Multipista::revisar()
 {
+    if (!m_reproduciendo && !m_grabando) {        // solo el monitor
+        if (!m_mezclador.soloMonitor()) {
+            m_reloj.stop();
+            return;
+        }
+        if ((m_mezclador.perdida() || m_mezclador.cortada()) && ++m_reaperturas <= 5) {
+            if (!m_mezclador.escucharSolo())
+                fallar(QStringLiteral("Se perdió el monitor"));
+            return;
+        }
+        setNivel(m_mezclador.nivel());
+        return;
+    }
     if (m_grabando) {
         if (m_mezclador.cortada() || m_mezclador.perdida()) {
             const bool salida = m_mezclador.perdida() && !m_mezclador.cortada();
@@ -518,8 +608,11 @@ void Multipista::revisar()
         setPosicion(m_duracion);
         setEstado(false, false);
         emit terminada();
+        enReposo();
         return;
     }
+    if (m_monitor)
+        setNivel(m_mezclador.nivel());
     setPosicion(aMs(m_mezclador.posicion()));
 }
 
