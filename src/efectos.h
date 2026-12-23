@@ -1,6 +1,7 @@
 #ifndef EFECTOS_H
 #define EFECTOS_H
 
+#include <array>
 #include <atomic>
 #include <memory>
 
@@ -10,23 +11,37 @@
 struct Efectos
 {
     int reverb = 0;        // reverberación: de una pieza chica (1) a una sala grande (5)
-    int eq = 0;            // ecualización: saca graves que embarran y suma presencia y aire
+    int eq = 0;            // ecualización: saca graves que embarran y suma presencia y aire (el 3 es el 5 de antes de la 1.11)
     int comp = 0;          // compresión: empareja lo fuerte y lo suave para que la voz se oiga pareja
     int afinacion = 0;     // lleva cada nota a la más cercana: de suave y natural (1) a robótica (5)
     int eses = 0;          // baja las "s" y "ch" que silban
     int puerta = 0;        // calla el ruido de fondo y las respiraciones entre frases
     int doble = 0;         // suma copias levemente corridas: voz más gruesa, en estéreo
 
-    bool nada() const { return reverb <= 0 && eq <= 0 && comp <= 0 && afinacion <= 0 && eses <= 0 && puerta <= 0 && doble <= 0; }
-    bool operator==(const Efectos &o) const
+    int ruido = 0;         // cancelación de ruido: baja el ruido parejo, también mientras se canta
+    int graves = 0;        // cada banda suma 3 dB por nivel
+    int medios = 0;
+    int agudos = 0;
+    int eco = 0;           // repeticiones: corto (1) a largo y con muchas (5)
+    int flanger = 0;       // barrido "de avión"
+    int coros = 0;         // 2 a 6 voces más, a los costados
+
+    std::array<int, 14> todos() const
     {
-        return reverb == o.reverb && eq == o.eq && comp == o.comp && afinacion == o.afinacion
-               && eses == o.eses && puerta == o.puerta && doble == o.doble;
+        return {reverb, eq, comp, afinacion, eses, puerta, doble, ruido, graves, medios, agudos, eco, flanger, coros};
     }
+    bool nada() const
+    {
+        for (int v : todos())
+            if (v > 0)
+                return false;
+        return true;
+    }
+    bool operator==(const Efectos &o) const { return todos() == o.todos(); }
     bool operator!=(const Efectos &o) const { return !(*this == o); }
 };
 
-// Devuelve el sonido con los efectos (estéreo si hay reverberación, y más largo por la cola).
+// Devuelve el sonido con los efectos (estéreo si hay reverberación, eco, coros, flanger o voz doblada, y más largo por la cola).
 // nullptr si se canceló.
 std::shared_ptr<Sonido> aplicarEfectos(const Sonido &entrada, const Efectos &e, const std::atomic<bool> &cancelar);
 

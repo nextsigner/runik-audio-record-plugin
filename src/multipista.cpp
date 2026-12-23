@@ -174,7 +174,22 @@ void Multipista::efectosVoz(int id, const QVariantMap &n)
     e.eses = nivel("eses");
     e.puerta = nivel("puerta");
     e.doble = nivel("doble");
+    e.ruido = nivel("ruido");
+    e.graves = nivel("graves");
+    e.medios = nivel("medios");
+    e.agudos = nivel("agudos");
+    e.eco = nivel("eco");
+    e.flanger = nivel("flanger");
+    e.coros = nivel("coros");
     pedirEfectos(id, e);
+}
+
+QStringList Multipista::listaEfectos() const
+{
+    return {QStringLiteral("ruido"), QStringLiteral("puerta"), QStringLiteral("afinacion"), QStringLiteral("eq"),
+            QStringLiteral("graves"), QStringLiteral("medios"), QStringLiteral("agudos"), QStringLiteral("eses"),
+            QStringLiteral("comp"), QStringLiteral("doble"), QStringLiteral("coros"), QStringLiteral("flanger"),
+            QStringLiteral("eco"), QStringLiteral("reverb")};
 }
 
 void Multipista::pedirEfectos(int id, const Efectos &e)

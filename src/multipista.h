@@ -83,7 +83,10 @@ public:
     // procesada(id, duracion): la duración crece por la cola de la reverberación. No cambia el archivo.
     Q_INVOKABLE void efectos(int id, int reverb, int eq, int compresion);
     // Todos los efectos: {reverb, eq, comp, afinacion, eses, puerta, doble}. Los que faltan, apagados. Desde la 1.6.0
+    // Desde la 1.11.0 también ruido, graves, medios, agudos, eco, flanger y coros; y eq 3 es el 5 de antes
     Q_INVOKABLE void efectosVoz(int id, const QVariantMap &niveles);
+    // Los efectos que tiene esta versión, en el orden en que se aplican. Desde la 1.11.0
+    Q_INVOKABLE QStringList listaEfectos() const;
     // Une dos pistas en un WAV nuevo, cada una en su lugar, con su volumen, sus efectos y sus cortes.
     // Avisa con unida(archivo, inicio, ok): "inicio" es donde empieza el audio unido. Desde la 1.9.0
     Q_INVOKABLE void unir(int id1, int id2, const QString &archivo);

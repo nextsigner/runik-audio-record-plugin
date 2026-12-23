@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <complex>
+#include <cstdint>
 #include <vector>
 
 namespace {
@@ -56,17 +58,71 @@ struct Biquad
                 (A + 1) - (A - 1) * c + r, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - r);
         return b;
     }
+    static Biquad graves(double f, double db)       // estante de graves, pendiente 1
+    {
+        Biquad b;
+        const double A = std::pow(10, db / 40), w = 2 * kPi * f / kFs, c = std::cos(w);
+        const double al = std::sin(w) / 2 * std::sqrt(2.0), r = 2 * std::sqrt(A) * al;
+        b.poner(A * ((A + 1) - (A - 1) * c + r), 2 * A * ((A - 1) - (A + 1) * c), A * ((A + 1) - (A - 1) * c - r),
+                (A + 1) + (A - 1) * c + r, -2 * ((A - 1) + (A + 1) * c), (A + 1) + (A - 1) * c - r);
+        return b;
+    }
 };
 
+// ---------- Limitador ----------
+// Baja solo los picos que se pasan, 2 ms antes de que lleguen, y vuelve en 100 ms: con mucho
+// volumen no distorsiona. R puede faltar (mono); con los dos, bajan juntos.
+void limitar(std::vector<float> &L, std::vector<float> *R)
+{
+    const float techo = 0.89f;
+    const float sube = float(1 / (0.002 * kFs)), vuelve = float(1 / (0.1 * kFs));
+    const size_t n = L.size();
+    std::vector<float> g(n, 1.0f);
+    bool hace = false;
+    for (size_t i = 0; i < n; ++i) {
+        const float a = R ? std::max(std::fabs(L[i]), std::fabs((*R)[i])) : std::fabs(L[i]);
+        if (a > techo) { g[i] = techo / a; hace = true; }
+    }
+    if (!hace)
+        return;
+    for (size_t i = n - 1; i-- > 0;)
+        g[i] = std::min(g[i], g[i + 1] + sube);
+    for (size_t i = 1; i < n; ++i)
+        g[i] = std::min(g[i], g[i - 1] + vuelve);
+    for (size_t i = 0; i < n; ++i) {
+        L[i] *= g[i];
+        if (R)
+            (*R)[i] *= g[i];
+    }
+}
+
+// Desde la 1.11.0 el nivel 3 es lo que antes era el 5
 void ecualizar(std::vector<float> &x, int nivel)
 {
-    const double k = nivel;
+    const double k = nivel * 5.0 / 3.0;
     Biquad f[4] = {
         Biquad::pasaAltos(60 + 15 * k, 0.707),     // ruidos graves, golpes al micrófono
         Biquad::campana(300, 1.0, -0.8 * k),       // lo que embarra la voz
         Biquad::campana(3000, 0.9, 1.0 * k),       // presencia: que se entienda
         Biquad::agudos(10000, 0.8 * k),            // aire
     };
+    for (float &v : x)
+        for (Biquad &b : f)
+            v = b(v);
+}
+
+// Graves, medios y agudos por separado: cada nivel suma 3 dB (el 5, 15 dB)
+void ecualizarBandas(std::vector<float> &x, int graves, int medios, int agudos)
+{
+    std::vector<Biquad> f;
+    if (graves > 0) {
+        f.push_back(Biquad::pasaAltos(50, 0.707));          // que no suba el retumbe
+        f.push_back(Biquad::graves(220, 3.0 * graves));
+    }
+    if (medios > 0)
+        f.push_back(Biquad::campana(1200, 0.7, 3.0 * medios));
+    if (agudos > 0)
+        f.push_back(Biquad::agudos(4500, 3.0 * agudos));
     for (float &v : x)
         for (Biquad &b : f)
             v = b(v);
@@ -96,6 +152,152 @@ void comprimir(std::vector<float> &x, int nivel)
 
 inline double aDb(double v) { return 20 * std::log10(std::max(v, 1e-7)); }
 inline double deDb(double d) { return std::pow(10, d / 20); }
+
+// ---------- Cancelación de ruido ----------
+// Averigua cuánto ruido parejo (ventilador, soplido, zumbido) hay en cada frecuencia, mirando lo
+// más bajo de toda la grabación, y lo baja también mientras se canta (Wiener, Ephraim-Malah).
+struct Fft
+{
+    static constexpr int N = 2048;
+    std::vector<std::complex<float>> giro;
+    std::vector<int> inv;
+    Fft() : giro(N / 2), inv(N)
+    {
+        for (int i = 0; i < N / 2; ++i)
+            giro[size_t(i)] = std::polar(1.0f, float(-2 * kPi * i / N));
+        for (int i = 1, j = 0; i < N; ++i) {
+            int b = N >> 1;
+            for (; j & b; b >>= 1)
+                j ^= b;
+            j ^= b;
+            inv[size_t(i)] = j;
+        }
+    }
+    void operator()(std::complex<float> *a, bool alReves) const
+    {
+        for (int i = 0; i < N; ++i)
+            if (i < inv[size_t(i)])
+                std::swap(a[i], a[inv[size_t(i)]]);
+        for (int l = 2; l <= N; l <<= 1) {
+            const int m = l / 2, p = N / l;
+            for (int i = 0; i < N; i += l)
+                for (int k = 0; k < m; ++k) {
+                    const std::complex<float> w = giro[size_t(k * p)];
+                    const float wi = alReves ? -w.imag() : w.imag();
+                    const std::complex<float> b = a[i + k + m];
+                    const std::complex<float> t(b.real() * w.real() - b.imag() * wi, b.real() * wi + b.imag() * w.real());
+                    a[i + k + m] = a[i + k] - t;
+                    a[i + k] += t;
+                }
+        }
+    }
+};
+
+void cancelarRuido(std::vector<float> &x, int64_t n, int nivel, const std::atomic<bool> &cancelar)
+{
+    static const double maximo[5] = {8, 13, 18, 25, 34};           // dB que baja el ruido, como mucho
+    static const double exceso[5] = {1.0, 1.3, 1.7, 2.2, 3.0};     // cuánto ruido se da por seguro
+    constexpr int N = Fft::N, H = N / 4, B = N / 2 + 1;
+    const int lv = nivel - 1;
+    if (n < N)
+        return;
+    const Fft fft;
+    std::vector<float> ven(N);
+    for (int i = 0; i < N; ++i)
+        ven[size_t(i)] = float(std::sin(kPi * (i + 0.5) / N));     // raíz de Hann, a la ida y a la vuelta
+    std::vector<std::complex<float>> a(N);
+    auto cargar = [&](int64_t s) {
+        for (int i = 0; i < N; ++i) {
+            const int64_t o = s + i;
+            a[size_t(i)] = o >= 0 && o < n ? x[size_t(o)] * ven[size_t(i)] : 0.0f;
+        }
+        fft(a.data(), false);
+    };
+
+    // 1) El ruido: por frecuencia, un histograma en dB de la potencia suavizada
+    constexpr int kDb = 180;
+    std::vector<uint32_t> hist(size_t(B) * kDb, 0);
+    std::vector<float> suave(B, 0);
+    std::vector<double> energia;
+    bool primero = true;
+    uint32_t cuadros = 0;
+    for (int64_t s = 0, k = 0; s + N <= n; s += H, ++k) {
+        if ((k & 63) == 0 && cancelar.load())
+            return;
+        cargar(s);
+        double e = 0;
+        for (int b = 1; b < B; ++b)
+            e += std::norm(a[size_t(b)]);
+        if (e < 1e-6) {                        // silencio digital: no dice nada del ruido
+            primero = true;
+            continue;
+        }
+        energia.push_back(e);
+        for (int b = 0; b < B; ++b) {
+            const float q = std::norm(a[size_t(b)]);
+            suave[size_t(b)] = primero ? q : 0.5f * suave[size_t(b)] + 0.5f * q;
+            const int d = std::clamp(int(10 * std::log10(suave[size_t(b)] + 1e-14f) + 140), 0, kDb - 1);
+            hist[size_t(b) * kDb + size_t(d)]++;
+        }
+        primero = false;
+        ++cuadros;
+    }
+    if (cuadros < 4)
+        return;
+    std::vector<double> ruido(B);
+    double total = 0;
+    for (int b = 0; b < B; ++b) {
+        uint32_t c = 0;
+        int d = 0;
+        while (d < kDb - 1 && (c += hist[size_t(b) * kDb + size_t(d)]) < cuadros / 10 + 1)
+            ++d;
+        ruido[size_t(b)] = std::pow(10, (d + 0.5 - 140) / 10) * 2;      // lo más bajo queda corto: se compensa
+        if (b > 0)
+            total += ruido[size_t(b)];
+    }
+    // Una nota sostenida sin pausas no es ruido: nunca más que 12 dB por debajo de lo fuerte
+    const size_t alto = energia.size() * 9 / 10;
+    std::nth_element(energia.begin(), energia.begin() + std::ptrdiff_t(alto), energia.end());
+    const double tope = energia[alto] / 16;
+    if (total > tope)
+        for (double &r : ruido)
+            r *= tope / total;
+    for (double &r : ruido)
+        r = std::max(r * exceso[lv], 1e-14);
+
+    // 2) Se baja en cada frecuencia lo que no se despega del ruido
+    const double piso = deDb(-maximo[lv]);
+    std::vector<double> previo(B, 0);
+    std::vector<float> gan(B), y(size_t(n), 0);
+    for (int64_t s = -(N - H), k = 0; s < n; s += H, ++k) {
+        if ((k & 63) == 0 && cancelar.load())
+            return;
+        cargar(s);
+        for (int b = 0; b < B; ++b) {
+            const double post = std::norm(a[size_t(b)]) / ruido[size_t(b)];
+            const double xi = 0.96 * previo[size_t(b)] + 0.04 * std::max(post - 1, 0.0);
+            // Si aparece de golpe algo muy por encima del ruido (el ataque de una sílaba), pasa enseguida
+            const double x2 = post > 12 ? std::max(xi, 0.5 * (post - 1)) : xi;
+            const double g = x2 / (1 + x2);
+            previo[size_t(b)] = g * g * post;
+            gan[size_t(b)] = float(std::max(g, piso));
+        }
+        for (int b = 0; b < B; ++b) {              // vecinas parecidas: sin campanitas
+            const float i = gan[size_t(std::max(b - 1, 0))], c = gan[size_t(b)], d = gan[size_t(std::min(b + 1, B - 1))];
+            const float g = std::max(c, 0.25f * i + 0.5f * c + 0.25f * d);   // nunca menos que la propia: no apaga la voz
+            a[size_t(b)] *= g;
+            if (b > 0 && b < N / 2)
+                a[size_t(N - b)] = std::conj(a[size_t(b)]);
+        }
+        fft(a.data(), true);
+        for (int i = 0; i < N; ++i) {
+            const int64_t o = s + i;
+            if (o >= 0 && o < n)
+                y[size_t(o)] += a[size_t(i)].real() * ven[size_t(i)] * (0.5f / N);
+        }
+    }
+    std::copy(y.begin(), y.end(), x.begin());
+}
 
 // ---------- Puerta de ruido ----------
 void puertaDeRuido(std::vector<float> &x, int nivel)
@@ -299,6 +501,109 @@ void doblar(const std::vector<float> &x, std::vector<float> &L, std::vector<floa
     }
 }
 
+// Línea de retardo con lectura entre muestras
+struct Retardo
+{
+    std::vector<float> b; size_t i = 0;
+    explicit Retardo(double maximo) : b(size_t(maximo) + 4, 0) {}
+    void meter(float v) { b[i] = v; if (++i == b.size()) i = 0; }
+    float leer(double d) const          // d >= 1: 1 es lo último que entró
+    {
+        const size_t e = size_t(d);
+        const float f = float(d - double(e));
+        const size_t n = b.size(), p = (i + n - e) % n, q = (p + n - 1) % n;
+        return b[p] * (1 - f) + b[q] * f;
+    }
+};
+
+// ---------- Coros ----------
+// De 2 a 6 voces más, repartidas a los costados, cada una con su atraso y su vaivén de altura.
+void coros(std::vector<float> &L, std::vector<float> &R, int nivel, const std::atomic<bool> &cancelar)
+{
+    static const int voces[5] = {2, 4, 4, 6, 6};
+    static const double mezcla[5] = {0.35, 0.45, 0.65, 0.8, 1.0};       // las voces juntas, contra la original
+    static const double hondo[5] = {1.2, 1.6, 2.2, 2.8, 3.5};           // ms de vaivén
+    static const double atraso[6] = {17, 23, 29, 35, 41, 47};           // ms
+    static const double ritmo[6] = {0.61, 0.73, 0.47, 0.89, 0.37, 0.53};// Hz
+    static const double lado[6] = {-0.9, 0.9, -0.5, 0.5, -1.0, 1.0};
+    const int n = nivel - 1, c = voces[n];
+    const double g = mezcla[n] * std::sqrt(2.0 / c), seco = 1 / std::sqrt(1 + 0.5 * mezcla[n] * mezcla[n]);
+    Retardo d(0.06 * kFs);
+    double gl[6], gr[6];
+    for (int k = 0; k < c; ++k) {
+        gl[k] = g * std::cos((lado[k] + 1) * kPi / 4);
+        gr[k] = g * std::sin((lado[k] + 1) * kPi / 4);
+    }
+    for (size_t i = 0; i < L.size(); ++i) {
+        if ((i & 0xffff) == 0 && cancelar.load())
+            return;
+        d.meter(0.5f * (L[i] + R[i]));
+        const double t = double(i) / kFs;
+        double l = L[i], r = R[i];
+        for (int k = 0; k < c; ++k) {
+            const double v = d.leer((atraso[k] + hondo[n] * std::sin(2 * kPi * ritmo[k] * t + 1.1 * k)) * kFs / 1000);
+            l += gl[k] * v;
+            r += gr[k] * v;
+        }
+        L[i] = float(l * seco);
+        R[i] = float(r * seco);
+    }
+}
+
+// ---------- Flanger ----------
+// Una copia muy cerca (menos de 7 ms) que va y viene y se realimenta: el barrido "de avión".
+void flanger(std::vector<float> &L, std::vector<float> &R, int nivel)
+{
+    static const double hondo[5] = {1.5, 2.5, 3.5, 4.5, 6.0};           // ms
+    static const double realim[5] = {0.15, 0.30, 0.45, 0.60, 0.75};
+    static const double mezcla[5] = {0.35, 0.50, 0.65, 0.80, 1.0};
+    static const double ritmo[5] = {0.20, 0.22, 0.25, 0.28, 0.32};      // Hz
+    const int n = nivel - 1;
+    const double seco = 1 / (1 + 0.5 * mezcla[n]);
+    int canal = 0;
+    for (std::vector<float> *p : {&L, &R}) {
+        Retardo d(0.01 * kFs);
+        const double fase = canal++ * kPi / 2;                          // los lados, a destiempo
+        for (size_t i = 0; i < p->size(); ++i) {
+            const double t = double(i) / kFs;
+            const double ms = 0.4 + hondo[n] * (0.5 - 0.5 * std::cos(2 * kPi * ritmo[n] * t + fase));
+            const float v = d.leer(ms * kFs / 1000);
+            const float x = (*p)[i];
+            d.meter(float(x + realim[n] * v));
+            (*p)[i] = float((x + mezcla[n] * v) * seco);
+        }
+    }
+}
+
+// ---------- Eco ----------
+// Repeticiones que se van apagando y perdiendo brillo, alternando un lado y el otro.
+constexpr double kEcoCada[5] = {0.14, 0.22, 0.30, 0.38, 0.48};          // s entre repeticiones
+constexpr double kEcoSigue[5] = {0.20, 0.32, 0.44, 0.54, 0.64};         // cuánto queda en cada una
+double colaEco(int nivel)                                               // s hasta bajar 50 dB
+{
+    const int n = nivel - 1;
+    return kEcoCada[n] * (1 + std::ceil(-50 / (20 * std::log10(kEcoSigue[n]))));
+}
+void eco(std::vector<float> &L, std::vector<float> &R, int nivel)
+{
+    static const float mezcla[5] = {0.25f, 0.35f, 0.45f, 0.55f, 0.70f};
+    const int n = nivel - 1;
+    const size_t D = size_t(kEcoCada[n] * kFs);
+    std::vector<float> a(D, 0), b(D, 0);
+    Biquad brilloA = Biquad::pasaBajos(4500, 0.6), brilloB = Biquad::pasaBajos(4500, 0.6);
+    Biquad gravesA = Biquad::pasaAltos(150, 0.6), gravesB = Biquad::pasaAltos(150, 0.6);
+    const float s = float(kEcoSigue[n]);
+    for (size_t i = 0, k = 0; i < L.size(); ++i) {
+        const float ea = a[k], eb = b[k];
+        a[k] = gravesA(brilloA(0.5f * (L[i] + R[i]) + s * eb));
+        b[k] = gravesB(brilloB(s * ea));
+        if (++k == D) k = 0;
+        // Cada repetición de un lado se oye también, más baja, del otro
+        L[i] += mezcla[n] * (ea + 0.35f * eb);
+        R[i] += mezcla[n] * (0.35f * ea + eb);
+    }
+}
+
 // ---------- Reverberación (Freeverb, de Jezar at Dreampoint, dominio público) ----------
 struct Peine
 {
@@ -379,7 +684,10 @@ std::shared_ptr<Sonido> aplicarEfectos(const Sonido &s, const Efectos &e, const 
     const int64_t n = s.cuadros();
     static const double cola[6] = {0, 0.8, 1.4, 2.0, 2.8, 3.6};   // segundos que sigue sonando la reverberación
     const int64_t total = n + (e.reverb > 0 ? int64_t(cola[std::clamp(e.reverb, 0, 5)] * kFs) : 0)
-                          + (e.doble > 0 ? int64_t(0.03 * kFs) : 0);
+                          + (e.doble > 0 ? int64_t(0.03 * kFs) : 0)
+                          + (e.coros > 0 ? int64_t(0.06 * kFs) : 0)
+                          + (e.flanger > 0 ? int64_t(0.05 * kFs) : 0)
+                          + (e.eco > 0 ? int64_t(colaEco(std::min(e.eco, 5)) * kFs) : 0);
 
     // Se trabaja en mono: una voz grabada lo es
     std::vector<float> x(size_t(total), 0);
@@ -390,6 +698,10 @@ std::shared_ptr<Sonido> aplicarEfectos(const Sonido &s, const Efectos &e, const 
         x[size_t(i)] = v / (32768.0f * c);
     }
     // El orden habitual para una voz
+    if (e.ruido > 0)
+        cancelarRuido(x, n, std::min(e.ruido, 5), cancelar);
+    if (cancelar.load())
+        return nullptr;
     if (e.puerta > 0)
         puertaDeRuido(x, std::min(e.puerta, 5));
     if (e.afinacion > 0)
@@ -398,6 +710,10 @@ std::shared_ptr<Sonido> aplicarEfectos(const Sonido &s, const Efectos &e, const 
         return nullptr;
     if (e.eq > 0)
         ecualizar(x, std::min(e.eq, 5));
+    if (e.graves > 0 || e.medios > 0 || e.agudos > 0)
+        ecualizarBandas(x, std::min(e.graves, 5), std::min(e.medios, 5), std::min(e.agudos, 5));
+    if (e.eq > 3 || e.graves > 0 || e.medios > 0 || e.agudos > 0)
+        limitar(x, nullptr);
     if (e.eses > 0)
         quitarEses(x, std::min(e.eses, 5));
     if (e.comp > 0)
@@ -406,14 +722,22 @@ std::shared_ptr<Sonido> aplicarEfectos(const Sonido &s, const Efectos &e, const 
         return nullptr;
 
     auto r = std::make_shared<Sonido>();
-    if (e.reverb > 0 || e.doble > 0) {
+    if (e.reverb > 0 || e.doble > 0 || e.coros > 0 || e.flanger > 0 || e.eco > 0) {
         std::vector<float> L, R;
         if (e.doble > 0)
             doblar(x, L, R, std::min(e.doble, 5));
         else
             L = R = x;
+        if (e.coros > 0)
+            coros(L, R, std::min(e.coros, 5), cancelar);
+        if (e.flanger > 0)
+            flanger(L, R, std::min(e.flanger, 5));
+        if (e.eco > 0)
+            eco(L, R, std::min(e.eco, 5));
         if (e.reverb > 0)
             reverberar(L, R, e.reverb, cancelar);
+        if (e.coros > 0 || e.flanger > 0 || e.eco > 0)
+            limitar(L, &R);
         if (cancelar.load())
             return nullptr;
         r->canales = 2;
