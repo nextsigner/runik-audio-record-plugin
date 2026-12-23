@@ -1,6 +1,6 @@
 {
     "nombre": "runik-audio-record-plugin",
-    "version": "1.9.0",
+    "version": "1.10.0",
     "modulo": "runik.AudioRecord",
     "descripcion": "Graba el micrófono en archivos WAV y mezcla varias pistas de audio sincronizadas"
 }

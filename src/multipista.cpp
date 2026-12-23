@@ -316,6 +316,7 @@ void Multipista::prenderMonitor()
     if (m_grabando)
         return;                       // ya está leyendo el micrófono
     if (m_reproduciendo) {            // se vuelve a abrir, ahora con el micrófono
+        prepararMicrofono();
         if (!m_mezclador.reproducir(m_mezclador.posicion())) {
             pausar();
             fallar(QString::fromStdString(m_mezclador.error()));
@@ -330,11 +331,58 @@ void Multipista::enReposo()
     if (!m_monitor || m_reproduciendo || m_grabando)
         return;
     m_reaperturas = 0;
+    prepararMicrofono();
     if (!m_mezclador.escucharSolo()) {
         fallar(QString::fromStdString(m_mezclador.error()));
         return;
     }
     m_reloj.start();
+}
+
+// ---------- Micrófono ----------
+
+void Multipista::setMicrofono(const QString &clave)
+{
+    if (clave == m_microfono)
+        return;
+    m_microfono = clave;
+    emit microfonoChanged();
+    // Con el monitor prendido se pasa enseguida. Grabando no: vale para la próxima
+    if (!m_monitor || m_grabando)
+        return;
+    if (m_reproduciendo)
+        prenderMonitor();
+    else
+        enReposo();
+}
+
+void Multipista::prepararMicrofono()
+{
+    int id = 0, delCelular = 0;
+    const QVariantList lista = microfonos();
+    for (const QVariant &v : lista) {
+        const QVariantMap m = v.toMap();
+        const int este = m.value(QStringLiteral("id")).toInt();
+        if (id == 0 && !m_microfono.isEmpty() && m.value(QStringLiteral("clave")).toString() == m_microfono)
+            id = este;
+        if (delCelular == 0 && m.value(QStringLiteral("tipo")).toString() == QLatin1String("celular"))
+            delCelular = este;
+    }
+    m_mezclador.ponerMicrofono(id != 0 ? id : delCelular);
+}
+
+QVariantMap Multipista::microfonoEnUso() const
+{
+    const int id = m_mezclador.microfonoReal();
+    if (id != 0) {
+        const QVariantList lista = microfonos();
+        for (const QVariant &v : lista) {
+            const QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("id")).toInt() == id)
+                return m;
+        }
+    }
+    return {};
 }
 
 // ---------- Salida de audio ----------
@@ -375,9 +423,10 @@ static QString tipoDeSalida(int t)
     }
 }
 
-QVariantList Multipista::salidas() const
+// Los aparatos de audio conectados: 1 = entradas, 2 = salidas (AudioManager.GET_DEVICES_*)
+static QList<QJniObject> aparatosDeAudio(int cuales)
 {
-    QVariantList lista;
+    QList<QJniObject> lista;
     QJniEnvironment env;
     const QJniObject contexto = QNativeInterface::QAndroidApplication::context();
     const QJniObject servicio = contexto.callObjectMethod(
@@ -385,21 +434,80 @@ QVariantList Multipista::salidas() const
         QJniObject::fromString(QStringLiteral("audio")).object<jstring>());
     if (!servicio.isValid())
         return lista;
-    const QJniObject aparatos = servicio.callObjectMethod(       // GET_DEVICES_OUTPUTS = 2
-        "getDevices", "(I)[Landroid/media/AudioDeviceInfo;", jint(2));
+    const QJniObject aparatos = servicio.callObjectMethod(
+        "getDevices", "(I)[Landroid/media/AudioDeviceInfo;", jint(cuales));
     if (!aparatos.isValid())
         return lista;
     jobjectArray arreglo = static_cast<jobjectArray>(aparatos.object());
     const jsize n = env->GetArrayLength(arreglo);
+    for (jsize i = 0; i < n; ++i)
+        lista.append(QJniObject::fromLocalRef(env->GetObjectArrayElement(arreglo, i)));
+    return lista;
+}
+
+static QString nombreDeAparato(const QJniObject &a)
+{
+    const QJniObject pn = a.callObjectMethod("getProductName", "()Ljava/lang/CharSequence;");
+    return pn.isValid() ? pn.toString().trimmed() : QString();
+}
+
+QVariantList Multipista::microfonos() const
+{
+    // Los Bluetooth no están: Android solo los abre en modo llamada, y toda la música sonaría como un teléfono
+    QVariantList delCelular, otros;
     QStringList claves;
-    for (jsize i = 0; i < n; ++i) {
-        const QJniObject a = QJniObject::fromLocalRef(env->GetObjectArrayElement(arreglo, i));
+    const QList<QJniObject> aparatos = aparatosDeAudio(1);
+    for (const QJniObject &a : aparatos) {
+        const int t = a.callMethod<jint>("getType");
+        const int id = a.callMethod<jint>("getId");
+        QString tipo, texto, clave;
+        bool primero = false;
+        if (t == 15) {                       // TYPE_BUILTIN_MIC
+            // Android 9 o más nuevo dice cuál es: "bottom" (el principal, abajo) o "back" (atrás)
+            const QJniObject d = a.callObjectMethod("getAddress", "()Ljava/lang/String;");
+            const QString lugar = d.isValid() ? d.toString().trimmed() : QString();
+            tipo = QStringLiteral("celular");
+            clave = tipo + QLatin1Char(':') + lugar;
+            primero = lugar == QLatin1String("bottom");
+            texto = primero ? QStringLiteral("Celular, el de abajo")
+                  : lugar == QLatin1String("back") ? QStringLiteral("Celular, el de atrás")
+                  : QStringLiteral("Celular");
+        } else if (t == 3) {                 // TYPE_WIRED_HEADSET
+            tipo = QStringLiteral("auricular");
+            clave = tipo;
+            texto = QStringLiteral("Auricular con cable");
+        } else if (t == 11 || t == 12 || t == 22) {   // TYPE_USB_DEVICE, _ACCESSORY, _HEADSET
+            const QString nombre = nombreDeAparato(a);
+            tipo = QStringLiteral("usb");
+            clave = tipo + QLatin1Char(':') + nombre;
+            texto = (QStringLiteral("USB ") + nombre).trimmed();
+        } else {
+            continue;
+        }
+        if (claves.contains(clave))
+            continue;
+        claves << clave;
+        const QVariantMap m{{QStringLiteral("id"), id}, {QStringLiteral("clave"), clave},
+                            {QStringLiteral("tipo"), tipo}, {QStringLiteral("texto"), texto}};
+        if (primero)
+            delCelular.prepend(m);
+        else
+            (tipo == QLatin1String("celular") ? delCelular : otros).append(m);
+    }
+    return delCelular + otros;
+}
+
+QVariantList Multipista::salidas() const
+{
+    QVariantList lista;
+    QStringList claves;
+    const QList<QJniObject> aparatos = aparatosDeAudio(2);
+    for (const QJniObject &a : aparatos) {
         const int t = a.callMethod<jint>("getType");
         const QString tipo = tipoDeSalida(t);
         if (tipo.isEmpty())
             continue;
-        const QJniObject pn = a.callObjectMethod("getProductName", "()Ljava/lang/CharSequence;");
-        const QString nombre = pn.isValid() ? pn.toString().trimmed() : QString();
+        const QString nombre = nombreDeAparato(a);
         QString texto, clave;
         if (tipo == QLatin1String("parlante")) {
             texto = QStringLiteral("Parlante del celular");
@@ -424,6 +532,7 @@ QVariantList Multipista::salidas() const
 }
 #else
 QVariantList Multipista::salidas() const { return {}; }
+QVariantList Multipista::microfonos() const { return {}; }
 #endif
 
 void Multipista::volumen(int id, qreal valor)
@@ -478,6 +587,7 @@ bool Multipista::reproducir()
         setPosicion(0);
     if (m_duracion <= 0)
         return false;
+    prepararMicrofono();
     if (!m_mezclador.reproducir(aCuadros(m_posicion))) {
         fallar(QString::fromStdString(m_mezclador.error()));
         return false;
@@ -555,6 +665,7 @@ void Multipista::empezarGrabacion()
         fallar(QStringLiteral("No se pudo crear la carpeta ") + carpeta);
         return;
     }
+    prepararMicrofono();
     if (!m_mezclador.grabar(aCuadros(m_posicion), aCuadros(m_ajuste))) {
         fallar(QString::fromStdString(m_mezclador.error()));
         return;
@@ -617,6 +728,7 @@ void Multipista::revisar()
             return;
         }
         if ((m_mezclador.perdida() || m_mezclador.cortada()) && ++m_reaperturas <= 5) {
+            prepararMicrofono();
             if (!m_mezclador.escucharSolo())
                 fallar(QStringLiteral("Se perdió el monitor"));
             return;
@@ -641,6 +753,7 @@ void Multipista::revisar()
             m_reaperturas = 0;
             emit salidaChanged();
         }
+        prepararMicrofono();
         if (m_reaperturas > 5 || !m_mezclador.reproducir(p)) {
             pausar();
             fallar(QStringLiteral("Se perdió la salida de audio"));

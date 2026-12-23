@@ -79,6 +79,11 @@ public:
     int dispositivo() const { return m_dispositivo; }
     int dispositivoReal() const { return m_real; }   // por donde sale de verdad (0 = no se sabe)
 
+    // Micrófono (AudioDeviceInfo.getId). 0 = el que elija Android.
+    // Vale desde la próxima vez que se abre el micrófono.
+    void ponerMicrofono(int id) { m_microfono = id; }
+    int microfonoReal() const { return m_entrada ? m_microfonoReal : 0; }   // el que se abrió de verdad (0 = no se sabe)
+
     bool sonando() const { return m_salida != nullptr; }
     bool grabando() const { return m_grabando; }
     bool llegoAlFin() const { return m_alFin.load(); }
@@ -96,6 +101,7 @@ private:
     bool abrirSalida();
     bool abrirSalida(int dispositivo);
     bool abrirEntrada();
+    bool abrirEntrada(int microfono);
     bool empezarEntrada();            // abre el micrófono y el hilo que lo lee
     void leerMicrofono();
     void medirRetraso();
@@ -111,6 +117,8 @@ private:
     std::string m_error;
     int m_dispositivo = 0;
     int m_real = 0;
+    int m_microfono = 0;
+    int m_microfonoReal = 0;
     bool m_grabando = false;
     std::atomic<int64_t> m_posicion{0};
     std::atomic<int64_t> m_ir{-1};

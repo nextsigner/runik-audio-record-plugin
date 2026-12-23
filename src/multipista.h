@@ -34,6 +34,7 @@ class Multipista : public QObject
     Q_PROPERTY(bool monitor READ monitor WRITE setMonitor NOTIFY monitorChanged)
     Q_PROPERTY(qreal volumenMonitor READ volumenMonitor WRITE setVolumenMonitor NOTIFY monitorChanged)
     Q_PROPERTY(int salida READ salida WRITE setSalida NOTIFY salidaChanged)
+    Q_PROPERTY(QString microfono READ microfono WRITE setMicrofono NOTIFY microfonoChanged)
 
 public:
     explicit Multipista(QObject *parent = nullptr);
@@ -61,6 +62,15 @@ public:
     Q_INVOKABLE QVariantList salidas() const;
     // Por dónde está sonando de verdad (id), o 0
     Q_INVOKABLE int suenaPor() const { return m_reproduciendo ? m_mezclador.dispositivoReal() : 0; }
+
+    // Micrófono: "clave" de uno de microfonos(), o "" = el del celular. Si el elegido no está
+    // conectado, se usa el del celular. Desde la 1.10.0
+    QString microfono() const { return m_microfono; }
+    void setMicrofono(const QString &clave);
+    // Micrófonos conectados, primero los del celular: [{id, clave, tipo, texto}]
+    Q_INVOKABLE QVariantList microfonos() const;
+    // El que está abierto de verdad: uno de microfonos(), o vacío si no hay ninguno abierto o no se sabe
+    Q_INVOKABLE QVariantMap microfonoEnUso() const;
 
     // Pistas. agregar() devuelve el id enseguida; avisa con "cargada" cuando está lista
     Q_INVOKABLE int agregar(const QString &archivo, int inicio = 0, qreal volumen = 1);
@@ -102,6 +112,7 @@ signals:
     void ajusteChanged();
     void errorChanged();
     void salidaChanged();
+    void microfonoChanged();
     void procesandoChanged();
     void monitorChanged();
     void unida(const QString &archivo, int inicio, bool ok);
@@ -141,6 +152,7 @@ private:
     };
     void procesar(int id);
     void prenderMonitor();
+    void prepararMicrofono();         // antes de abrirlo: busca el id del elegido, que cambia al reconectar
     void enReposo();                  // sin reproducir: si el monitor está prendido, sigue sonando el micrófono
     void pedirEfectos(int id, const Efectos &e);
     QHash<int, ConEfectos> m_efectos;
@@ -148,6 +160,7 @@ private:
     bool m_monitor = false;
     bool m_pidiendoPermiso = false;
     qreal m_volMonitor = 0.8;
+    QString m_microfono;
 
     Mezclador m_mezclador;
     Escena m_escena;

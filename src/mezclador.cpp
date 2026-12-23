@@ -209,10 +209,27 @@ bool Mezclador::abrirSalida(int dispositivo)
 
 bool Mezclador::abrirEntrada()
 {
+    m_cortada.store(false);
+    if (abrirEntrada(m_microfono))
+        return true;
+    // El elegido no se pudo abrir (ej. se desconectó): el que dé Android
+    if (m_microfono == 0 || !abrirEntrada(0))
+        return false;
+    m_error.clear();
+    return true;
+}
+
+bool Mezclador::abrirEntrada(int microfono)
+{
+    m_microfonoReal = 0;
     AAudioStreamBuilder *b = nullptr;
     aaudio_result_t r = AAudio_createStreamBuilder(&b);
     if (r == AAUDIO_OK) {
         AAudioStreamBuilder_setDirection(b, AAUDIO_DIRECTION_INPUT);
+        // Sin esto, con un adaptador USB o un auricular Android toma el micrófono de ese aparato,
+        // aunque no tenga ninguno y solo entregue silencio
+        if (microfono != 0)
+            AAudioStreamBuilder_setDeviceId(b, microfono);
         AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
         AAudioStreamBuilder_setChannelCount(b, 1);
         AAudioStreamBuilder_setSampleRate(b, Sonido::kFrecuencia);
@@ -228,6 +245,7 @@ bool Mezclador::abrirEntrada()
                 r = AAUDIO_ERROR_INVALID_RATE;
             else
                 r = AAudioStream_requestStart(f);
+            m_microfonoReal = AAudioStream_getDeviceId(f);
         }
     }
     if (r != AAUDIO_OK) {
