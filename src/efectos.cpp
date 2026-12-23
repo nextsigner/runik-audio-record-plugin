@@ -668,6 +668,214 @@ void reverberar(std::vector<float> &L, std::vector<float> &R, int nivel,
     }
 }
 
+// ---------- Ambiente ----------
+// Cómo suena una voz en un lugar o a través de un aparato. Los lugares suman sus rebotes, con el
+// color de sus paredes; los aparatos cambian la voz misma. El nivel es cuánto se nota.
+constexpr double kColaLugar[8] = {0.9, 5.5, 3.0, 3.0, 0.0, 0.05, 0.9, 0.7};    // s que sigue sonando
+
+double energia(const std::vector<float> &L, const std::vector<float> &R)
+{
+    double e = 0;
+    for (size_t i = 0; i < L.size(); ++i)
+        e += double(L[i]) * L[i] + double(R[i]) * R[i];
+    return e;
+}
+
+// Ocho retardos que se realimentan mezclados entre sí: un recinto. Devuelve solo los rebotes.
+struct Recinto
+{
+    double ms[8];           // largo de cada camino: el tamaño
+    double dura;            // s hasta apagarse (60 dB)
+    double brillo;          // Hz: arriba de esto se apaga antes
+    double antes;           // ms hasta el primer rebote
+};
+void rebotes(const std::vector<float> &L, const std::vector<float> &R, const Recinto &c,
+             std::vector<float> &wl, std::vector<float> &wr, const std::atomic<bool> &cancelar)
+{
+    std::vector<float> linea[8];
+    size_t pos[8] = {};
+    float g[8], lp[8] = {};
+    for (int k = 0; k < 8; ++k) {
+        linea[k].assign(size_t(c.ms[k] * kFs / 1000) | 1, 0.0f);
+        g[k] = float(std::pow(10, -3 * c.ms[k] / 1000 / c.dura));
+    }
+    const float a = float(1 - std::exp(-2 * kPi * c.brillo / kFs));
+    Paso p1(241), p2(601);
+    const size_t espera = size_t(c.antes * kFs / 1000);
+    wl.assign(L.size(), 0);
+    wr.assign(L.size(), 0);
+    for (size_t i = 0; i < L.size(); ++i) {
+        if ((i & 0xffff) == 0 && cancelar.load())
+            return;
+        const float in = p2(p1(i >= espera ? 0.5f * (L[i - espera] + R[i - espera]) : 0.0f));
+        float v[8];
+        for (int k = 0; k < 8; ++k)
+            v[k] = linea[k][pos[k]];
+        wl[i] = v[0] - v[2] + v[4] - v[6];
+        wr[i] = v[1] - v[3] + v[5] - v[7];
+        for (int k = 0; k < 8; ++k) {
+            lp[k] += a * (v[k] * g[k] - lp[k]);
+            v[k] = lp[k];
+        }
+        for (int h = 1; h < 8; h <<= 1)             // Hadamard: todos con todos, sin perder ni ganar
+            for (int k = 0; k < 8; ++k)
+                if (!(k & h)) {
+                    const float x = v[k], y = v[k | h];
+                    v[k] = x + y;
+                    v[k | h] = x - y;
+                }
+        for (int k = 0; k < 8; ++k) {
+            linea[k][pos[k]] = v[k] * 0.35355339f + ((k & 2) ? -in : in);
+            if (++pos[k] == linea[k].size()) pos[k] = 0;
+        }
+    }
+}
+
+void filtrar(std::vector<float> &x, std::vector<Biquad> f)
+{
+    for (float &v : x)
+        for (Biquad &b : f)
+            v = b(v);
+}
+
+// Suma los rebotes a "db" de la voz, medidos sobre todo el clip, y aleja la voz lo que diga "seco"
+void sumarRebotes(std::vector<float> &L, std::vector<float> &R, const std::vector<float> &wl,
+                  const std::vector<float> &wr, double db, double seco)
+{
+    const double ew = energia(wl, wr);
+    const float m = ew > 1e-9 ? float(std::sqrt(energia(L, R) / ew) * deDb(db)) : 0.0f;
+    for (size_t i = 0; i < L.size(); ++i) {
+        L[i] = float(L[i] * seco) + wl[i] * m;
+        R[i] = float(R[i] * seco) + wr[i] * m;
+    }
+}
+
+void ambientar(std::vector<float> &L, std::vector<float> &R, int64_t voz, int lugar, int nivel,
+               const std::atomic<bool> &cancelar)
+{
+    const int n = nivel - 1;
+    std::vector<float> wl, wr;
+    if (lugar <= 3) {                       // baño, catedral, estadio, túnel
+        static const Recinto recintos[4] = {
+            {{7.1, 8.3, 9.7, 11.3, 12.7, 14.9, 16.3, 18.1}, 0.8, 9000, 1},
+            {{47, 53, 61, 71, 79, 89, 101, 113}, 5.5, 3800, 40},
+            {{61, 71, 83, 97, 109, 127, 139, 151}, 2.4, 2600, 90},
+            {{19, 23, 27, 31, 37, 41, 47, 53}, 3.0, 2800, 6},
+        };
+        static const double fuerte[5] = {-15, -11, -7, -3, 1};          // dB de los rebotes contra la voz
+        static const double seco[5] = {1.0, 0.95, 0.88, 0.78, 0.65};
+        rebotes(L, R, recintos[lugar], wl, wr, cancelar);
+        if (cancelar.load())
+            return;
+        if (lugar == 2) {                   // los parlantes lejanos y la tribuna de enfrente
+            static const double ms[4] = {170, 290, 430, 610};
+            static const float g[4] = {1.0f, 0.8f, 0.6f, 0.4f};
+            const double ew = energia(wl, wr);
+            const float k = float(0.5 * std::sqrt(ew / std::max(energia(L, R), 1e-9)));
+            for (int t = 0; t < 4; ++t) {
+                const size_t d = size_t(ms[t] * kFs / 1000);
+                for (size_t i = d; i < L.size(); ++i) {
+                    const float v = 0.5f * (L[i - d] + R[i - d]) * g[t] * k * 2;
+                    wl[i] += v * (t & 1 ? 0.4f : 1.0f);
+                    wr[i] += v * (t & 1 ? 1.0f : 0.4f);
+                }
+            }
+        }
+        static const std::vector<Biquad> color[4] = {
+            {Biquad::pasaAltos(180, 0.7), Biquad::campana(520, 2.0, 7), Biquad::campana(2800, 1.0, 4)},   // azulejos
+            {Biquad::pasaAltos(110, 0.7)},
+            {Biquad::pasaAltos(250, 0.7), Biquad::pasaBajos(3200, 0.7)},
+            {Biquad::pasaAltos(90, 0.7), Biquad::campana(330, 1.6, 9), Biquad::campana(900, 2.0, 4)},     // tubo
+        };
+        filtrar(wl, color[lugar]);
+        filtrar(wr, color[lugar]);
+        sumarRebotes(L, R, wl, wr, fuerte[n], seco[n]);
+        return;
+    }
+
+    const double antes = energia(L, R);
+    if (lugar == 4 || lugar == 5) {         // teléfono, radio vieja: en mono
+        const bool radio = lugar == 5;
+        static const double pisoTel[5] = {150, 220, 300, 380, 480}, techoTel[5] = {6000, 4500, 3400, 2900, 2400};
+        static const double pisoRad[5] = {120, 170, 230, 300, 380}, techoRad[5] = {6000, 5000, 4200, 3500, 2900};
+        static const double empuje[5] = {1.2, 2, 3, 5, 8};
+        static const double soplido[5] = {-62, -57, -52, -48, -44};
+        const double lo = radio ? pisoRad[n] : pisoTel[n], hi = radio ? techoRad[n] : techoTel[n];
+        for (size_t i = 0; i < L.size(); ++i)
+            L[i] = 0.5f * (L[i] + R[i]);
+        filtrar(L, {Biquad::pasaAltos(lo, 0.7), Biquad::pasaAltos(lo, 0.7), Biquad::pasaBajos(hi, 0.7),
+                    Biquad::campana(radio ? 900 : 1700, 0.9, 1.5 * nivel)});
+        double alto = 1e-6;
+        for (float v : L)
+            alto = std::max(alto, double(std::fabs(v)));
+        const float e = float(empuje[n] / alto), s = float(alto / std::tanh(empuje[n]));
+        for (float &v : L)
+            v = std::tanh(v * e) * s;
+        filtrar(L, {Biquad::pasaBajos(hi, 0.7), Biquad::pasaBajos(hi, 0.7)});
+        if (radio) {
+            Retardo d(0.01 * kFs);          // el tono apenas flota
+            for (size_t i = 0; i < L.size(); ++i) {
+                const double t = double(i) / kFs;
+                d.meter(L[i]);
+                L[i] = d.leer((3 + 0.3 * nivel * std::sin(2 * kPi * 0.55 * t) + 0.03 * nivel * std::sin(2 * kPi * 6.3 * t)) * kFs / 1000);
+            }
+        }
+        const double hay = energia(L, L);
+        const float k = hay > 1e-9 ? float(std::min(4.0, std::sqrt(antes / hay))) : 1.0f;
+        for (float &v : L)
+            v *= k;
+        if (radio) {                        // soplido y chasquidos, solo mientras dura el clip
+            uint32_t azar = 2463534242u;
+            auto r = [&azar]() { azar ^= azar << 13; azar ^= azar >> 17; azar ^= azar << 5; return float(azar) / 4294967296.0f; };
+            Biquad f1 = Biquad::pasaAltos(500, 0.7), f2 = Biquad::pasaBajos(hi, 0.7);
+            const float g = float(deDb(soplido[n]) * 4);
+            const int64_t borde = int64_t(0.05 * kFs);
+            float chas = 0;
+            for (int64_t i = 0; i < std::min(voz, int64_t(L.size())); ++i) {
+                if (r() < 5.0f / float(kFs))
+                    chas = (r() - 0.5f) * 40;
+                const float orilla = std::min(1.0f, float(std::min(i, voz - i)) / float(borde));
+                L[size_t(i)] += f2(f1(r() - 0.5f + chas)) * g * orilla;
+                chas *= 0.93f;
+            }
+        }
+        R = L;
+        return;
+    }
+
+    // bajo el agua, otra habitación: se pierden los agudos y se suma un poco del lugar
+    const bool agua = lugar == 6;
+    static const double corteAgua[5] = {2400, 1600, 1050, 720, 500}, cortePared[5] = {3600, 2300, 1500, 1000, 680};
+    const double f = agua ? corteAgua[n] : cortePared[n];
+    int lado = 0;
+    for (std::vector<float> *x : {&L, &R}) {
+        filtrar(*x, {Biquad::pasaBajos(f, 0.7), Biquad::pasaBajos(f, 0.7), Biquad::pasaAltos(agua ? 50 : 90, 0.7),
+                     agua ? Biquad::campana(f * 0.7, 1.5, 6) : Biquad::campana(240, 1.0, 4)});
+        if (agua) {                         // el vaivén del agua
+            Retardo d(0.03 * kFs);
+            const double fase = 1.3 * lado++;
+            for (size_t i = 0; i < x->size(); ++i) {
+                const double t = double(i) / kFs;
+                d.meter((*x)[i]);
+                const double ms = 10 + 0.8 * nivel * std::sin(2 * kPi * 0.37 * t + fase) + 0.25 * nivel * std::sin(2 * kPi * 1.3 * t + 2 * fase);
+                (*x)[i] = 0.6f * (*x)[i] + 0.6f * d.leer(ms * kFs / 1000);
+            }
+        }
+    }
+    static const Recinto deAgua = {{23, 29, 31, 37, 41, 47, 53, 59}, 0.9, 1500, 5};
+    static const Recinto pieza = {{11, 13, 17, 19, 23, 27, 29, 31}, 0.6, 2500, 4};
+    rebotes(L, R, agua ? deAgua : pieza, wl, wr, cancelar);
+    if (cancelar.load())
+        return;
+    sumarRebotes(L, R, wl, wr, -12 + 2 * nivel, 1.0);
+    const double hay = energia(L, R);       // no se pierde del todo el volumen
+    const float k = hay > 1e-9 ? float(std::min(3.0, std::sqrt(antes / hay) * deDb(-0.6 * nivel))) : 1.0f;
+    for (size_t i = 0; i < L.size(); ++i) {
+        L[i] *= k;
+        R[i] *= k;
+    }
+}
+
 inline int16_t aEntero(float v)
 {
     const float a = std::fabs(v);
@@ -687,7 +895,8 @@ std::shared_ptr<Sonido> aplicarEfectos(const Sonido &s, const Efectos &e, const 
                           + (e.doble > 0 ? int64_t(0.03 * kFs) : 0)
                           + (e.coros > 0 ? int64_t(0.06 * kFs) : 0)
                           + (e.flanger > 0 ? int64_t(0.05 * kFs) : 0)
-                          + (e.eco > 0 ? int64_t(colaEco(std::min(e.eco, 5)) * kFs) : 0);
+                          + (e.eco > 0 ? int64_t(colaEco(std::min(e.eco, 5)) * kFs) : 0)
+                          + (e.ambiente > 0 ? int64_t(kColaLugar[std::clamp(e.lugar, 0, 7)] * kFs) : 0);
 
     // Se trabaja en mono: una voz grabada lo es
     std::vector<float> x(size_t(total), 0);
@@ -722,7 +931,7 @@ std::shared_ptr<Sonido> aplicarEfectos(const Sonido &s, const Efectos &e, const 
         return nullptr;
 
     auto r = std::make_shared<Sonido>();
-    if (e.reverb > 0 || e.doble > 0 || e.coros > 0 || e.flanger > 0 || e.eco > 0) {
+    if (e.reverb > 0 || e.doble > 0 || e.coros > 0 || e.flanger > 0 || e.eco > 0 || e.ambiente > 0) {
         std::vector<float> L, R;
         if (e.doble > 0)
             doblar(x, L, R, std::min(e.doble, 5));
@@ -736,7 +945,9 @@ std::shared_ptr<Sonido> aplicarEfectos(const Sonido &s, const Efectos &e, const 
             eco(L, R, std::min(e.eco, 5));
         if (e.reverb > 0)
             reverberar(L, R, e.reverb, cancelar);
-        if (e.coros > 0 || e.flanger > 0 || e.eco > 0)
+        if (e.ambiente > 0)
+            ambientar(L, R, n, std::clamp(e.lugar, 0, 7), std::min(e.ambiente, 5), cancelar);
+        if (e.coros > 0 || e.flanger > 0 || e.eco > 0 || e.ambiente > 0)
             limitar(L, &R);
         if (cancelar.load())
             return nullptr;

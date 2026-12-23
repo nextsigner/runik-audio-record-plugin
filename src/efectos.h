@@ -26,9 +26,13 @@ struct Efectos
     int flanger = 0;       // barrido "de avión"
     int coros = 0;         // 2 a 6 voces más, a los costados
 
-    std::array<int, 14> todos() const
+    int ambiente = 0;      // cuánto se nota el lugar
+    int lugar = 0;         // baño, catedral, estadio, túnel, teléfono, radio vieja, bajo el agua, otra habitación
+                           // (0 si ambiente está apagado)
+
+    std::array<int, 16> todos() const
     {
-        return {reverb, eq, comp, afinacion, eses, puerta, doble, ruido, graves, medios, agudos, eco, flanger, coros};
+        return {reverb, eq, comp, afinacion, eses, puerta, doble, ruido, graves, medios, agudos, eco, flanger, coros, ambiente, lugar};
     }
     bool nada() const
     {
@@ -41,7 +45,7 @@ struct Efectos
     bool operator!=(const Efectos &o) const { return !(*this == o); }
 };
 
-// Devuelve el sonido con los efectos (estéreo si hay reverberación, eco, coros, flanger o voz doblada, y más largo por la cola).
+// Devuelve el sonido con los efectos (estéreo si hay reverberación, eco, coros, flanger, ambiente o voz doblada, y más largo por la cola).
 // nullptr si se canceló.
 std::shared_ptr<Sonido> aplicarEfectos(const Sonido &entrada, const Efectos &e, const std::atomic<bool> &cancelar);
 

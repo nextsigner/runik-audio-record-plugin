@@ -181,6 +181,9 @@ void Multipista::efectosVoz(int id, const QVariantMap &n)
     e.eco = nivel("eco");
     e.flanger = nivel("flanger");
     e.coros = nivel("coros");
+    e.ambiente = nivel("ambiente");
+    if (e.ambiente > 0)
+        e.lugar = std::max(0, int(listaLugares().indexOf(n.value(QStringLiteral("lugar")).toString())));
     pedirEfectos(id, e);
 }
 
@@ -189,7 +192,13 @@ QStringList Multipista::listaEfectos() const
     return {QStringLiteral("ruido"), QStringLiteral("puerta"), QStringLiteral("afinacion"), QStringLiteral("eq"),
             QStringLiteral("graves"), QStringLiteral("medios"), QStringLiteral("agudos"), QStringLiteral("eses"),
             QStringLiteral("comp"), QStringLiteral("doble"), QStringLiteral("coros"), QStringLiteral("flanger"),
-            QStringLiteral("eco"), QStringLiteral("reverb")};
+            QStringLiteral("eco"), QStringLiteral("reverb"), QStringLiteral("ambiente")};
+}
+
+QStringList Multipista::listaLugares() const        // en el orden de Efectos::lugar
+{
+    return {QStringLiteral("bano"), QStringLiteral("catedral"), QStringLiteral("estadio"), QStringLiteral("tunel"),
+            QStringLiteral("telefono"), QStringLiteral("radio"), QStringLiteral("agua"), QStringLiteral("pared")};
 }
 
 void Multipista::pedirEfectos(int id, const Efectos &e)
