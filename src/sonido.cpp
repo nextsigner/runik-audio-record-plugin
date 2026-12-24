@@ -14,8 +14,7 @@
 #include "../dr_libs/dr_flac.h"
 #include "../dr_libs/dr_mp3.h"
 #include "../dr_libs/dr_wav.h"
-#define STB_VORBIS_HEADER_ONLY
-#include "../stb/stb_vorbis.c"
+#include "../stb/stb_vorbis.h"
 
 void Sonido::calcularPicos()
 {

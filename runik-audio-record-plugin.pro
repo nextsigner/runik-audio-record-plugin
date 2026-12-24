@@ -12,7 +12,7 @@ QMAKE_CXXFLAGS_RELEASE -= -Oz -O2
 QMAKE_CXXFLAGS_RELEASE += -O3
 
 HEADERS += src/microfono.h src/audiorecordqml.h src/sonido.h src/mezclador.h \
-           src/multipista.h src/transferencia.h src/plugin.h src/mp3.h src/efectos.h src/ogg.h
+           src/multipista.h src/transferencia.h src/plugin.h src/mp3.h src/efectos.h src/ogg.h stb/stb_vorbis.h
 SOURCES += src/microfono.cpp src/audiorecordqml.cpp src/sonido.cpp src/mezclador.cpp \
            src/multipista.cpp src/transferencia.cpp src/plugin.cpp src/mp3.cpp src/efectos.cpp src/ogg.cpp
 # Codificador MP3 (shine, LGPL 2: ver shine/COPYING)
