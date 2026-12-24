@@ -187,6 +187,11 @@ void Multipista::efectosVoz(int id, const QVariantMap &n)
     pedirEfectos(id, e);
 }
 
+QStringList Multipista::formatos() const
+{
+    return {QStringLiteral("mp3"), QStringLiteral("wav"), QStringLiteral("ogg"), QStringLiteral("opus"), QStringLiteral("flac")};
+}
+
 QStringList Multipista::listaEfectos() const
 {
     return {QStringLiteral("ruido"), QStringLiteral("puerta"), QStringLiteral("afinacion"), QStringLiteral("eq"),

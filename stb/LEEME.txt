@@ -1,0 +1,2 @@
+stb_vorbis v1.25 (https://github.com/nothings/stb), para leer Ogg Vorbis. Dominio público o MIT
+(la licencia está al final de stb_vorbis.c). El archivo no tiene cambios.

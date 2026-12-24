@@ -1,0 +1,2 @@
+opus 1.5.2 (https://github.com/xiph/opus), solo lo que hace falta para leer. Licencia BSD (COPYING).
+Los archivos no tienen cambios. Las opciones de compilación están en runik-audio-record-plugin.pro

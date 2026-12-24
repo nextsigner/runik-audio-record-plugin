@@ -93,7 +93,8 @@ Varias pistas que suenan juntas sin correrse, y grabación de voces encima. Se c
 
 | Función | Para qué |
 |---|---|
-| `agregar(archivo, inicio, volumen)` | Suma una pista (mp3, wav o flac, hasta 20 minutos). Devuelve su `id` y avisa con `cargada(id, duracion)` o `noCargada(id, error)`. |
+| `agregar(archivo, inicio, volumen)` | Suma una pista (mp3, wav, flac y, desde la 1.13.0, ogg, sea Vorbis u Opus; hasta 20 minutos). Devuelve su `id` y avisa con `cargada(id, duracion)` o `noCargada(id, error)`. |
+| `formatos()` | Extensiones que se pueden agregar: `["mp3", "wav", "ogg", "opus", "flac"]`. Desde la 1.13.0. |
 | `quitar(id)`, `limpiar()` | Saca una pista, o todas. |
 | `mover(id, inicio)`, `volumen(id, valor)`, `silenciar(id, si)` | Cambian una pista, también mientras suena. Volumen de 0 a 4. |
 | `recortar(id, desde, hasta)` | Solo suena esa parte del audio (`hasta` -1 = hasta el final). `inicio` sigue siendo el lugar del audio entero. No cambia el archivo. Desde la versión 1.2.0. |
@@ -139,4 +140,5 @@ Sube y baja archivos por HTTP sin cargarlos en QML:
 ## Licencias
 
 Para leer mp3, wav y flac usa [dr_libs](https://github.com/mackron/dr_libs), de dominio público o MIT-0
-(`dr_libs/LICENSE`). Para escribir mp3 usa [shine](https://github.com/toots/shine), LGPL 2 (`shine/COPYING`).
+(`dr_libs/LICENSE`). Para leer ogg, [stb_vorbis](https://github.com/nothings/stb), de dominio público o MIT, y
+[opus](https://github.com/xiph/opus), BSD (`opus/COPYING`). Para escribir mp3 usa [shine](https://github.com/toots/shine), LGPL 2 (`shine/COPYING`).

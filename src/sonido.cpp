@@ -1,4 +1,5 @@
 #include "sonido.h"
+#include "ogg.h"
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +14,8 @@
 #include "../dr_libs/dr_flac.h"
 #include "../dr_libs/dr_mp3.h"
 #include "../dr_libs/dr_wav.h"
+#define STB_VORBIS_HEADER_ONLY
+#include "../stb/stb_vorbis.c"
 
 void Sonido::calcularPicos()
 {
@@ -144,7 +147,21 @@ bool leerSonido(const std::string &ruta, Sonido &salida, std::string &error, con
             drwav_uninit(&w);
             return ok;
         }
-    } else if (!std::memcmp(c, "fLaC", 4)) {
+    } else if (!std::memcmp(c, "OggS", 4) && tipoOgg(ruta) == TipoOgg::Vorbis) {
+        if (stb_vorbis *w = stb_vorbis_open_filename(ruta.c_str(), nullptr, nullptr)) {
+            const stb_vorbis_info i = stb_vorbis_get_info(w);
+            const bool ok = leerTodo([&](int16_t *d, size_t n) {
+                                         return stb_vorbis_get_samples_short_interleaved(w, i.channels, d, int(n) * i.channels);
+                                     }, i.channels, int(i.sample_rate), salida, error, cancelar);
+            stb_vorbis_close(w);
+            return ok;
+        }
+    } else if (!std::memcmp(c, "OggS", 4) && tipoOgg(ruta) == TipoOgg::Opus) {
+        LectorOpus w;
+        if (w.abrir(ruta))
+            return leerTodo([&](int16_t *d, size_t n) { return w.leer(d, n); },
+                            w.canales(), LectorOpus::kFrecuencia, salida, error, cancelar);
+    } else if (!std::memcmp(c, "fLaC", 4) || (!std::memcmp(c, "OggS", 4) && tipoOgg(ruta) == TipoOgg::Flac)) {
         if (drflac *w = drflac_open_file(ruta.c_str(), nullptr)) {
             const bool ok = leerTodo([&](int16_t *d, size_t n) { return drflac_read_pcm_frames_s16(w, n, d); },
                                      int(w->channels), int(w->sampleRate), salida, error, cancelar);
@@ -160,7 +177,7 @@ bool leerSonido(const std::string &ruta, Sonido &salida, std::string &error, con
             return ok;
         }
     }
-    error = "Formato de audio no reconocido: se pueden usar mp3, wav y flac";
+    error = "Formato de audio no reconocido: se pueden usar mp3, wav, ogg y flac";
     return false;
 }
 

@@ -21,7 +21,7 @@ struct Sonido
     void calcularPicos();
 };
 
-// Lee un archivo mp3, wav o flac. "cancelar" permite cortar desde otro hilo.
+// Lee un archivo mp3, wav, ogg (Vorbis u Opus) o flac. "cancelar" permite cortar desde otro hilo.
 bool leerSonido(const std::string &ruta, Sonido &salida, std::string &error,
                 const std::atomic<bool> &cancelar);
 

@@ -1,6 +1,8 @@
 # No van en el zip que descarga Runik (solo hacen falta para compilar)
 /src export-ignore
 /dr_libs export-ignore
+/stb export-ignore
+/opus export-ignore
 /compilar.sh export-ignore
 /runik-audio-record-plugin.pro export-ignore
 /.gitignore export-ignore
