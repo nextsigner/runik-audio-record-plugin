@@ -89,6 +89,8 @@ public:
     Q_INVOKABLE QStringList listaEfectos() const;
     // Desde la 1.12.0, efectosVoz acepta "ambiente" (0 a 5) y "lugar" (uno de estos)
     Q_INVOKABLE QStringList listaLugares() const;
+    // Desde la 1.14.0, efectosVoz acepta "ritmo", de -50 a 50: la velocidad, sin cambiar el tono.
+    // Los tiempos de recortar() y onda() son los del audio ya cambiado
     // Extensiones de los audios que se pueden agregar. Desde la 1.13.0, que suma ogg
     Q_INVOKABLE QStringList formatos() const;
     // Une dos pistas en un WAV nuevo, cada una en su lugar, con su volumen, sus efectos y sus cortes.
@@ -155,7 +157,12 @@ private:
     struct ConEfectos {
         std::shared_ptr<const Sonido> original;   // tal como se leyó o se grabó
         Efectos pedidos;
+        // El original con otro ritmo, para no calcularlo otra vez al cambiar los demás efectos
+        std::shared_ptr<const Sonido> conRitmo;
+        int ritmo = 0;                            // el de conRitmo
         int vuelta = 0;                           // para descartar un proceso viejo
+        std::shared_ptr<std::atomic<bool>> cortar;   // y para que no siga trabajando de más
+        void parar() const { if (cortar) cortar->store(true); }
     };
     void procesar(int id);
     void prenderMonitor();

@@ -106,6 +106,7 @@ Varias pistas que suenan juntas sin correrse, y grabación de voces encima. Se c
 | `efectos(id, reverb, eq, compresion)` | Efectos para voces, cada uno de 0 (apagado) a 5: reverberación (de una pieza chica a una sala grande), ecualización (saca graves que embarran, suma presencia y aire) y compresión (empareja lo fuerte y lo suave). Se preparan en otro hilo (`procesando` cuenta cuántos) y avisan con `procesada(id, duracion)`; la duración crece por la cola de la reverberación. No cambia el archivo. Desde la 1.5.0. |
 | `efectosVoz(id, {reverb, eq, comp, afinacion, eses, puerta, doble})` | Lo mismo con todos los efectos, de 0 a 5: además **afinación** (lleva cada nota a la más cercana de las 12; 1 suave, 5 robótica), **quita eses**, **puerta** de ruido y **doble** (copias corridas, voz más gruesa en estéreo). Los que faltan, apagados. Desde la 1.6.0. Desde la 1.11.0 también **ruido** (cancelación de ruido parejo), **graves**, **medios** y **agudos** (3 dB por nivel), **coros**, **flanger** y **eco**; y la ecualización (`eq`) es más intensa: el 3 es lo que antes era el 5. |
 | `listaLugares()` | Lugares para el efecto **ambiente** de `efectosVoz`: `{ambiente: 0 a 5, lugar: "catedral"}`. Son `bano`, `catedral`, `estadio`, `tunel`, `telefono`, `radio`, `agua` (bajo el agua) y `pared` (otra habitación). Desde la 1.12.0. |
+| `efectosVoz(id, {ritmo: -50 a 50})` | Velocidad del audio, junto con los demás efectos y también para pistas estéreo: 0 normal, 50 una vez y media, -50 la mitad. No cambia el tono. `procesada` avisa la duración nueva; los tiempos de `recortar` y `onda` son los del audio ya cambiado. Se sabe si está con `listaEfectos().indexOf("ritmo") >= 0`. Desde la 1.14.0. |
 | `listaEfectos()` | Nombres de los efectos de esta versión, en el orden en que se aplican. Desde la 1.11.0. |
 | `monitor`, `volumenMonitor` | Monitor: lo que entra por el micrófono sale por los auriculares, también mientras se reproduce o se graba (no se graba si solo se monitorea). Volumen de 0 a 4. `nivel` muestra el micrófono. Desde la 1.8.0. |
 | `unir(id1, id2, archivo)` | Une dos pistas en un WAV nuevo, cada una en su lugar, con su volumen, sus efectos y sus cortes. Avisa con `unida(archivo, inicio, ok)`. Desde la 1.9.0. |
@@ -141,4 +142,5 @@ Sube y baja archivos por HTTP sin cargarlos en QML:
 
 Para leer mp3, wav y flac usa [dr_libs](https://github.com/mackron/dr_libs), de dominio público o MIT-0
 (`dr_libs/LICENSE`). Para leer ogg, [stb_vorbis](https://github.com/nothings/stb), de dominio público o MIT, y
-[opus](https://github.com/xiph/opus), BSD (`opus/COPYING`). Para escribir mp3 usa [shine](https://github.com/toots/shine), LGPL 2 (`shine/COPYING`).
+[opus](https://github.com/xiph/opus), BSD (`opus/COPYING`). Para cambiar el ritmo,
+[Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch), MIT (`signalsmith/LICENSE`). Para escribir mp3 usa [shine](https://github.com/toots/shine), LGPL 2 (`shine/COPYING`).

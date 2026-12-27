@@ -3,6 +3,7 @@
 /dr_libs export-ignore
 /stb export-ignore
 /opus export-ignore
+/signalsmith export-ignore
 /compilar.sh export-ignore
 /runik-audio-record-plugin.pro export-ignore
 /.gitignore export-ignore

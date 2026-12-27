@@ -29,17 +29,24 @@ struct Efectos
     int ambiente = 0;      // cuánto se nota el lugar
     int lugar = 0;         // baño, catedral, estadio, túnel, teléfono, radio vieja, bajo el agua, otra habitación
                            // (0 si ambiente está apagado)
+    int ritmo = 0;         // velocidad, de -50 (la mitad) a 50 (una vez y media). Se aplica primero, aparte: ver ritmo.h
 
-    std::array<int, 16> todos() const
+    std::array<int, 17> todos() const
     {
-        return {reverb, eq, comp, afinacion, eses, puerta, doble, ruido, graves, medios, agudos, eco, flanger, coros, ambiente, lugar};
+        return {reverb, eq, comp, afinacion, eses, puerta, doble, ruido, graves, medios, agudos, eco, flanger, coros, ambiente, lugar, ritmo};
     }
     bool nada() const
     {
         for (int v : todos())
-            if (v > 0)
+            if (v != 0)
                 return false;
         return true;
+    }
+    bool soloRitmo() const        // nada más que el ritmo
+    {
+        Efectos o = *this;
+        o.ritmo = 0;
+        return o.nada();
     }
     bool operator==(const Efectos &o) const { return todos() == o.todos(); }
     bool operator!=(const Efectos &o) const { return !(*this == o); }

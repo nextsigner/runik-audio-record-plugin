@@ -1,0 +1,2 @@
+Signalsmith Stretch 1.3.2 (88061fd) y, de Signalsmith Linear (7bb1c8f), stft.h y fft.h, sin cambios. Licencia MIT.
+Cambian la velocidad de un audio sin cambiar el tono. Los usa src/ritmo.cpp

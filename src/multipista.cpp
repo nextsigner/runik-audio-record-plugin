@@ -1,5 +1,6 @@
 #include "multipista.h"
 #include "mp3.h"
+#include "ritmo.h"
 
 #include <QCoreApplication>
 #include <QDebug>
@@ -12,6 +13,7 @@
 #include <QUrl>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 Multipista::Multipista(QObject *parent)
     : QObject(parent)
@@ -26,6 +28,8 @@ Multipista::~Multipista()
         detener();                    // la voz queda guardada
     m_mezclador.parar();
     m_cancelar.store(true);
+    for (const ConEfectos &x : std::as_const(m_efectos))
+        x.parar();
     for (auto &t : m_tareas)
         t->hilo.join();
 }
@@ -122,6 +126,7 @@ void Multipista::quitar(int id)
 {
     auto &v = m_escena.pistas;
     v.erase(std::remove_if(v.begin(), v.end(), [id](const Escena::Pista &p) { return p.id == id; }), v.end());
+    m_efectos[id].parar();
     m_efectos.remove(id);
     publicar();
 }
@@ -130,6 +135,8 @@ void Multipista::limpiar()
 {
     pausar();
     m_escena.pistas.clear();
+    for (const ConEfectos &x : std::as_const(m_efectos))
+        x.parar();
     m_efectos.clear();
     publicar();
     ir(0);
@@ -184,6 +191,7 @@ void Multipista::efectosVoz(int id, const QVariantMap &n)
     e.ambiente = nivel("ambiente");
     if (e.ambiente > 0)
         e.lugar = std::max(0, int(listaLugares().indexOf(n.value(QStringLiteral("lugar")).toString())));
+    e.ritmo = std::clamp(n.value(QStringLiteral("ritmo")).toInt(), -kRitmoMaximo, kRitmoMaximo);
     pedirEfectos(id, e);
 }
 
@@ -194,7 +202,7 @@ QStringList Multipista::formatos() const
 
 QStringList Multipista::listaEfectos() const
 {
-    return {QStringLiteral("ruido"), QStringLiteral("puerta"), QStringLiteral("afinacion"), QStringLiteral("eq"),
+    return {QStringLiteral("ritmo"), QStringLiteral("ruido"), QStringLiteral("puerta"), QStringLiteral("afinacion"), QStringLiteral("eq"),
             QStringLiteral("graves"), QStringLiteral("medios"), QStringLiteral("agudos"), QStringLiteral("eses"),
             QStringLiteral("comp"), QStringLiteral("doble"), QStringLiteral("coros"), QStringLiteral("flanger"),
             QStringLiteral("eco"), QStringLiteral("reverb"), QStringLiteral("ambiente")};
@@ -222,6 +230,11 @@ void Multipista::procesar(int id)
 {
     ConEfectos &x = m_efectos[id];
     const int vuelta = ++x.vuelta;
+    x.parar();                        // lo pedido antes ya no sirve
+    const auto cortar = std::make_shared<std::atomic<bool>>(false);
+    x.cortar = cortar;
+    if (x.pedidos.ritmo == 0)
+        x.conRitmo.reset();
     if (x.pedidos.nada()) {
         if (Escena::Pista *p = buscar(id)) {
             p->sonido = x.original;
@@ -234,15 +247,25 @@ void Multipista::procesar(int id)
     emit procesandoChanged();
     const std::shared_ptr<const Sonido> original = x.original;
     const Efectos e = x.pedidos;
-    enOtroHilo([this, id, vuelta, original, e]() {
-        std::shared_ptr<Sonido> r = aplicarEfectos(*original, e, m_cancelar);
-        QMetaObject::invokeMethod(this, [this, id, vuelta, r]() {
+    const std::shared_ptr<const Sonido> hecho = x.conRitmo && x.ritmo == e.ritmo ? x.conRitmo : nullptr;
+    enOtroHilo([this, id, vuelta, original, hecho, e, cortar]() {
+        std::shared_ptr<const Sonido> base = e.ritmo == 0 ? original : hecho;
+        if (!base)
+            base = cambiarRitmo(*original, e.ritmo, *cortar);
+        std::shared_ptr<const Sonido> r = base;
+        if (base && !e.soloRitmo())
+            r = aplicarEfectos(*base, e, *cortar);
+        QMetaObject::invokeMethod(this, [this, id, vuelta, base, r, e]() {
             m_procesando--;
             emit procesandoChanged();
             Escena::Pista *p = buscar(id);
             auto x = m_efectos.find(id);
             if (!r || !p || x == m_efectos.end() || x->vuelta != vuelta)
                 return;               // se quitó o se pidió otra cosa mientras tanto
+            if (e.ritmo != 0) {
+                x->conRitmo = base;
+                x->ritmo = e.ritmo;
+            }
             p->sonido = r;
             publicar();
             emit procesada(id, aMs(r->cuadros()));
