@@ -15,7 +15,8 @@ typedef int32_t aaudio_data_callback_result_t;
 typedef aaudio_data_callback_result_t (*AAudioStream_dataCallback)(AAudioStream *, void *, void *, int32_t);
 typedef void (*AAudioStream_errorCallback)(AAudioStream *, void *, aaudio_result_t);
 
-enum { AAUDIO_OK = 0, AAUDIO_ERROR_INVALID_FORMAT = -883, AAUDIO_ERROR_INVALID_RATE = -880 };   // los demás son los de ALSA
+enum { AAUDIO_OK = 0, AAUDIO_ERROR_INVALID_FORMAT = -883, AAUDIO_ERROR_INVALID_RATE = -880,
+       AAUDIO_ERROR_CELULAR = -870 };   // los demás son los de ALSA
 enum { AAUDIO_CALLBACK_RESULT_CONTINUE = 0 };
 enum { AAUDIO_DIRECTION_OUTPUT = 0, AAUDIO_DIRECTION_INPUT = 1 };
 enum { AAUDIO_FORMAT_PCM_I16 = 1, AAUDIO_FORMAT_PCM_FLOAT = 2 };
@@ -61,5 +62,17 @@ struct AparatoAlsa
     std::string nombre;
 };
 std::vector<AparatoAlsa> aparatosAlsa(bool entradas);
+
+// El micrófono de un celular enchufado por USB (celular_usb.h). Su id también sirve para setDeviceId.
+// Conectarlo tarda un par de segundos: conviene esperar a que estadoCelular() diga que está listo
+struct CelularEnchufado
+{
+    int id = 0;
+    std::string serie, nombre;
+};
+std::vector<CelularEnchufado> celularesEnchufados();
+void conectarCelular(int id);
+int estadoCelular(int id);            // 1 listo, 0 conectando, -1 no se pudo (ver errorCelular). Los demás aparatos, 1
+std::string errorCelular();
 
 #endif // RUNIK_AAUDIO_ALSA_H

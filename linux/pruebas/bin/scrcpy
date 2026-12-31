@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "scrcpy 4.0 <https://github.com/Genymobile/scrcpy>"

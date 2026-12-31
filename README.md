@@ -103,6 +103,8 @@ Varias pistas que suenan juntas sin correrse, y grabación de voces encima. Se c
 | `microfonos()` | Micrófonos conectados, primero los del celular: `[{id, clave, tipo, texto}]`; `tipo` es `celular`, `auricular` o `usb`. Los Bluetooth no están. Desde la 1.10.0. |
 | `microfono` | `clave` del micrófono a usar. Vacío = el del celular, aunque haya un auricular o un adaptador USB. Si el elegido no está conectado, también el del celular. Grabando, vale para la próxima. Desde la 1.10.0. |
 | `microfonoEnUso()` | El que Android abrió de verdad (como en `microfonos()`), o vacío. Desde la 1.10.0. |
+| `conectarMicrofono()` | En Runik Linux, va conectando el micrófono elegido si es el de un celular por USB, y avisa con `microfonoListo(ok, error)`. Con los demás, avisa enseguida. Si no se llama, se conecta al grabar. Desde la 1.15.0. |
+| `esperandoMicrofono` | Se pidió grabar y falta que se conecte el celular: la grabación empieza sola. `detener()` la cancela. Desde la 1.15.0. |
 | `efectos(id, reverb, eq, compresion)` | Efectos para voces, cada uno de 0 (apagado) a 5: reverberación (de una pieza chica a una sala grande), ecualización (saca graves que embarran, suma presencia y aire) y compresión (empareja lo fuerte y lo suave). Se preparan en otro hilo (`procesando` cuenta cuántos) y avisan con `procesada(id, duracion)`; la duración crece por la cola de la reverberación. No cambia el archivo. Desde la 1.5.0. |
 | `efectosVoz(id, {reverb, eq, comp, afinacion, eses, puerta, doble})` | Lo mismo con todos los efectos, de 0 a 5: además **afinación** (lleva cada nota a la más cercana de las 12; 1 suave, 5 robótica), **quita eses**, **puerta** de ruido y **doble** (copias corridas, voz más gruesa en estéreo). Los que faltan, apagados. Desde la 1.6.0. Desde la 1.11.0 también **ruido** (cancelación de ruido parejo), **graves**, **medios** y **agudos** (3 dB por nivel), **coros**, **flanger** y **eco**; y la ecualización (`eq`) es más intensa: el 3 es lo que antes era el 5. |
 | `listaLugares()` | Lugares para el efecto **ambiente** de `efectosVoz`: `{ambiente: 0 a 5, lugar: "catedral"}`. Son `bano`, `catedral`, `estadio`, `tunel`, `telefono`, `radio`, `agua` (bajo el agua) y `pared` (otra habitación). Desde la 1.12.0. |
@@ -143,6 +145,21 @@ Sube y baja archivos por HTTP sin cargarlos en QML:
 También está compilado para Runik Linux (Alpine 3.24, `linux-x86_64`). Graba y reproduce con ALSA: `linux/aaudio` tiene las mismas funciones que AAudio, el sistema de sonido de Android.
 
 Se compila dentro de Alpine 3.24 con `sh compilar_linux.sh`. No sirve para Ubuntu ni otras distribuciones con glibc.
+
+### El micrófono de un celular por USB
+
+Desde la 1.15.0, `Multipista` en Runik Linux también graba con el micrófono de un celular enchufado: aparece en
+`microfonos()` con tipo `celular`, primero en la lista. Está en `linux/aaudio/celular_usb.cpp`: con `adb` pone en el
+celular el servidor de [scrcpy](https://github.com/Genymobile/scrcpy) y lee de él el sonido sin comprimir. No abre ventana
+ni usa el programa scrcpy, salvo para saber su versión. Hace falta:
+
+- En el sistema, `apk add scrcpy android-tools`, y permiso para usar `/dev/bus/usb`.
+- En el celular, Android 11 o más nuevo y la **depuración USB** activada.
+
+El micrófono se suelta solo a los 3 minutos de no usarlo. La demora del USB se descuenta con un valor estimado (45 ms):
+lo que falte se corrige con `ajuste`.
+
+`sh linux/pruebas/probar.sh` prueba esa parte con un adb de mentira, sin celular.
 
 ## Licencias
 

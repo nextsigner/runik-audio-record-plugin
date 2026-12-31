@@ -1,4 +1,5 @@
 #include "AAudio.h"
+#include "celular_usb.h"
 
 #include <alsa/asoundlib.h>
 
@@ -25,6 +26,9 @@ struct AAudioStream : AAudioStreamBuilder
     std::atomic<bool> seguir{false};
     std::atomic<int64_t> cuadros{0};      // escritos o leídos
     std::atomic<int> cortes{0};
+    std::shared_ptr<CelularUsb> celular;  // si es el micrófono de un celular no hay pcm
+    int64_t desde = 0, cursor = 0;        // en cuadros del celular
+    bool usando = false;
     int bytes() const { return canales * (formato == AAUDIO_FORMAT_PCM_FLOAT ? 4 : 2); }
 
     void sonar()                          // hilo de la salida
@@ -63,6 +67,11 @@ const char *AAudio_convertResultToText(aaudio_result_t r)
         return "la placa de sonido no acepta el formato";
     if (r == AAUDIO_ERROR_INVALID_RATE)
         return "la placa de sonido no acepta la frecuencia";
+    if (r == AAUDIO_ERROR_CELULAR) {
+        thread_local std::string texto;
+        texto = CelularUsb::ultimoError();
+        return texto.empty() ? "se cortó la conexión con el celular" : texto.c_str();
+    }
     return snd_strerror(r);
 }
 
@@ -85,6 +94,22 @@ void AAudioStreamBuilder_setErrorCallback(AAudioStreamBuilder *b, AAudioStream_e
 aaudio_result_t AAudioStreamBuilder_openStream(AAudioStreamBuilder *b, AAudioStream **salida)
 {
     const bool entrada = b->direccion == AAUDIO_DIRECTION_INPUT;
+    if (entrada && b->aparato >= CelularUsb::kPrimerId) {
+        const std::shared_ptr<CelularUsb> c = CelularUsb::buscar(b->aparato);
+        if (!c)
+            return AAUDIO_ERROR_CELULAR;
+        if (b->formato != AAUDIO_FORMAT_PCM_I16 || b->canales != 1)
+            return AAUDIO_ERROR_INVALID_FORMAT;
+        if (b->frecuencia > 0 && b->frecuencia != CelularUsb::kFrecuencia)
+            return AAUDIO_ERROR_INVALID_RATE;
+        AAudioStream *s = new AAudioStream(*b);
+        s->celular = c;
+        s->frecuencia = CelularUsb::kFrecuencia;
+        s->periodo = CelularUsb::kFrecuencia / 100;
+        s->reserva = s->periodo * 4;
+        *salida = s;
+        return AAUDIO_OK;
+    }
     char nombre[40] = "default";
     if (b->aparato > 0)
         std::snprintf(nombre, sizeof nombre, "plughw:%d,%d", (b->aparato - 1) / 64, (b->aparato - 1) % 64);
@@ -123,6 +148,14 @@ aaudio_result_t AAudioStreamBuilder_openStream(AAudioStreamBuilder *b, AAudioStr
 
 aaudio_result_t AAudioStream_requestStart(AAudioStream *s)
 {
+    if (s->celular) {
+        s->celular->conectar();
+        if (!s->usando)
+            s->celular->usar(true);
+        s->usando = true;
+        s->desde = s->cursor = s->celular->total();
+        return AAUDIO_OK;
+    }
     if (s->direccion == AAUDIO_DIRECTION_INPUT)
         return snd_pcm_start(s->pcm);
     if (!s->hilo.joinable()) {
@@ -134,6 +167,12 @@ aaudio_result_t AAudioStream_requestStart(AAudioStream *s)
 
 aaudio_result_t AAudioStream_requestStop(AAudioStream *s)
 {
+    if (s->celular) {
+        if (s->usando)
+            s->celular->usar(false);
+        s->usando = false;
+        return AAUDIO_OK;
+    }
     s->seguir.store(false);
     if (s->hilo.joinable())
         s->hilo.join();
@@ -144,13 +183,21 @@ aaudio_result_t AAudioStream_requestStop(AAudioStream *s)
 aaudio_result_t AAudioStream_close(AAudioStream *s)
 {
     AAudioStream_requestStop(s);
-    snd_pcm_close(s->pcm);
+    if (s->pcm)
+        snd_pcm_close(s->pcm);
     delete s;
     return AAUDIO_OK;
 }
 
 aaudio_result_t AAudioStream_read(AAudioStream *s, void *datos, int32_t cuadros, int64_t esperaNs)
 {
+    if (s->celular) {
+        const int n = s->celular->leer(s->cursor, static_cast<int16_t *>(datos), cuadros, int(esperaNs / 1000000));
+        if (n < 0)
+            return AAUDIO_ERROR_CELULAR;
+        s->cuadros += n;
+        return n;
+    }
     snd_pcm_sframes_t n = snd_pcm_readi(s->pcm, datos, snd_pcm_uframes_t(cuadros));
     if (n == -EAGAIN) {
         const int hay = snd_pcm_wait(s->pcm, int(esperaNs / 1000000));
@@ -174,6 +221,12 @@ aaudio_result_t AAudioStream_read(AAudioStream *s, void *datos, int32_t cuadros,
 
 aaudio_result_t AAudioStream_getTimestamp(AAudioStream *s, int, int64_t *cuadro, int64_t *ns)
 {
+    if (s->celular) {
+        if (!s->celular->momento(cuadro, ns))
+            return AAUDIO_ERROR_CELULAR;
+        *cuadro -= s->desde;
+        return AAUDIO_OK;
+    }
     snd_pcm_sframes_t demora = 0;
     const int r = snd_pcm_delay(s->pcm, &demora);
     if (r < 0)
@@ -245,3 +298,30 @@ std::vector<AparatoAlsa> aparatosAlsa(bool entradas)
     }
     return lista;
 }
+
+// ---------- Celular por USB ----------
+
+std::vector<CelularEnchufado> celularesEnchufados()
+{
+    std::vector<CelularEnchufado> lista;
+    for (const CelularUsb::Aparato &a : CelularUsb::enchufados())
+        lista.push_back({a.id, a.serie, a.nombre});
+    return lista;
+}
+
+void conectarCelular(int id)
+{
+    if (const std::shared_ptr<CelularUsb> c = CelularUsb::buscar(id))
+        c->conectar();
+}
+
+int estadoCelular(int id)
+{
+    const std::shared_ptr<CelularUsb> c = CelularUsb::buscar(id);
+    if (!c)
+        return 1;
+    const CelularUsb::Estado e = c->estado();
+    return e == CelularUsb::Listo ? 1 : e == CelularUsb::Conectando ? 0 : -1;
+}
+
+std::string errorCelular() { return CelularUsb::ultimoError(); }

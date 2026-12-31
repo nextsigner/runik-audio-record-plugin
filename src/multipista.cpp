@@ -20,6 +20,8 @@ Multipista::Multipista(QObject *parent)
 {
     connect(&m_reloj, &QTimer::timeout, this, &Multipista::revisar);
     m_reloj.setInterval(40);
+    connect(&m_relojMicrofono, &QTimer::timeout, this, &Multipista::revisarMicrofono);
+    m_relojMicrofono.setInterval(50);
 }
 
 Multipista::~Multipista()
@@ -423,6 +425,47 @@ void Multipista::prepararMicrofono()
     m_mezclador.ponerMicrofono(id != 0 ? id : delCelular);
 }
 
+// Solo el de un celular por USB (Runik Linux) hay que esperarlo: los demás están siempre listos
+void Multipista::conectarMicrofono()
+{
+    prepararMicrofono();
+    m_idConectando = m_mezclador.microfono();
+    estadoMicrofono(true);
+    m_relojMicrofono.start();
+}
+
+void Multipista::revisarMicrofono()
+{
+    if (m_mezclador.microfono() != m_idConectando)      // se eligió otro mientras tanto
+        prepararMicrofono();
+    if (m_mezclador.microfono() != m_idConectando) {
+        m_idConectando = m_mezclador.microfono();
+        estadoMicrofono(true);
+    }
+    const int e = estadoMicrofono(false);
+    if (e == 0)
+        return;
+    m_relojMicrofono.stop();
+    const bool grabar = m_grabarAlConectar;
+    setGrabarAlConectar(false);
+    const QString motivo = e > 0 ? QString() : errorMicrofono();
+    emit microfonoListo(e > 0, motivo);
+    if (!grabar)
+        return;
+    if (e > 0)
+        empezarGrabacion();
+    else
+        fallar(QStringLiteral("No se pudo usar el micrófono del celular: ") + motivo);
+}
+
+void Multipista::setGrabarAlConectar(bool si)
+{
+    if (si == m_grabarAlConectar)
+        return;
+    m_grabarAlConectar = si;
+    emit esperandoMicrofonoChanged();
+}
+
 QVariantMap Multipista::microfonoEnUso() const
 {
     const int id = m_mezclador.microfonoReal();
@@ -549,6 +592,9 @@ QVariantList Multipista::microfonos() const
     return delCelular + otros;
 }
 
+int Multipista::estadoMicrofono(bool) { return 1; }
+QString Multipista::errorMicrofono() const { return {}; }
+
 QVariantList Multipista::salidas() const
 {
     QVariantList lista;
@@ -600,7 +646,27 @@ static QVariantList placas(bool entradas)
 }
 
 QVariantList Multipista::salidas() const { return placas(false); }
-QVariantList Multipista::microfonos() const { return placas(true); }
+
+QVariantList Multipista::microfonos() const
+{
+    // El de un celular por USB va primero: sin elegir nada se usa ese, como en Android
+    QVariantList lista;
+    for (const CelularEnchufado &c : celularesEnchufados())
+        lista.append(QVariantMap{{QStringLiteral("id"), c.id},
+                                 {QStringLiteral("clave"), QStringLiteral("celular:") + QString::fromStdString(c.serie)},
+                                 {QStringLiteral("tipo"), QStringLiteral("celular")},
+                                 {QStringLiteral("texto"), QStringLiteral("Celular por USB: ") + QString::fromStdString(c.nombre)}});
+    return lista + placas(true);
+}
+
+int Multipista::estadoMicrofono(bool conectar)
+{
+    if (conectar)
+        conectarCelular(m_mezclador.microfono());
+    return estadoCelular(m_mezclador.microfono());
+}
+
+QString Multipista::errorMicrofono() const { return QString::fromStdString(errorCelular()); }
 #endif
 
 void Multipista::volumen(int id, qreal valor)
@@ -650,6 +716,7 @@ bool Multipista::reproducir()
         return true;
     setError(QString());
     m_esperando = false;
+    setGrabarAlConectar(false);
     m_reaperturas = 0;
     if (m_posicion >= m_duracion)
         setPosicion(0);
@@ -668,6 +735,7 @@ bool Multipista::reproducir()
 void Multipista::pausar()
 {
     m_esperando = false;
+    setGrabarAlConectar(false);
     if (m_grabando) {
         detener();
         return;
@@ -703,7 +771,7 @@ void Multipista::setAjuste(int ms)
 
 void Multipista::grabar(const QString &archivo)
 {
-    if (m_grabando || m_esperando)
+    if (m_grabando || m_esperando || m_grabarAlConectar)
         return;
     pausar();
     setError(QString());
@@ -734,6 +802,12 @@ void Multipista::empezarGrabacion()
         return;
     }
     prepararMicrofono();
+    // Si hay que conectar un celular, la música no arranca hasta que esté: se vuelve a llamar a esta función
+    if (estadoMicrofono(false) <= 0) {
+        setGrabarAlConectar(true);
+        conectarMicrofono();
+        return;
+    }
     if (!m_mezclador.grabar(aCuadros(m_posicion), aCuadros(m_ajuste))) {
         fallar(QString::fromStdString(m_mezclador.error()));
         return;
@@ -796,6 +870,16 @@ void Multipista::revisar()
             return;
         }
         if ((m_mezclador.perdida() || m_mezclador.cortada()) && ++m_reaperturas <= 5) {
+            const bool sinCelular = m_mezclador.cortada() && estadoMicrofono(false) < 0;
+            m_mezclador.parar();
+            if (sinCelular) {              // insistir no sirve: se avisa por qué
+                const QString motivo = errorMicrofono();
+                setMonitor(false);
+                m_reloj.stop();
+                setNivel(0);
+                fallar(QStringLiteral("Se apagó el monitor: ") + motivo);
+                return;
+            }
             prepararMicrofono();
             if (!m_mezclador.escucharSolo())
                 fallar(QStringLiteral("Se perdió el monitor"));

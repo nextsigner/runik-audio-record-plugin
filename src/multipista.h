@@ -35,6 +35,7 @@ class Multipista : public QObject
     Q_PROPERTY(qreal volumenMonitor READ volumenMonitor WRITE setVolumenMonitor NOTIFY monitorChanged)
     Q_PROPERTY(int salida READ salida WRITE setSalida NOTIFY salidaChanged)
     Q_PROPERTY(QString microfono READ microfono WRITE setMicrofono NOTIFY microfonoChanged)
+    Q_PROPERTY(bool esperandoMicrofono READ esperandoMicrofono NOTIFY esperandoMicrofonoChanged)
 
 public:
     explicit Multipista(QObject *parent = nullptr);
@@ -71,6 +72,11 @@ public:
     Q_INVOKABLE QVariantList microfonos() const;
     // El que está abierto de verdad: uno de microfonos(), o vacío si no hay ninguno abierto o no se sabe
     Q_INVOKABLE QVariantMap microfonoEnUso() const;
+    // En Runik Linux el micrófono puede ser el de un celular por USB, que tarda en conectarse. Esto lo va
+    // conectando y avisa con microfonoListo(ok, error); con los demás avisa enseguida. Desde la 1.15.0
+    Q_INVOKABLE void conectarMicrofono();
+    // Se pidió grabar y falta que se conecte: empieza solo. detener() lo cancela. Desde la 1.15.0
+    bool esperandoMicrofono() const { return m_grabarAlConectar; }
 
     // Pistas. agregar() devuelve el id enseguida; avisa con "cargada" cuando está lista
     Q_INVOKABLE int agregar(const QString &archivo, int inicio = 0, qreal volumen = 1);
@@ -122,6 +128,8 @@ signals:
     void errorChanged();
     void salidaChanged();
     void microfonoChanged();
+    void microfonoListo(bool ok, const QString &error);
+    void esperandoMicrofonoChanged();
     void procesandoChanged();
     void monitorChanged();
     void unida(const QString &archivo, int inicio, bool ok);
@@ -175,6 +183,13 @@ private:
     bool m_pidiendoPermiso = false;
     qreal m_volMonitor = 0.8;
     QString m_microfono;
+    int estadoMicrofono(bool conectar);   // 1 listo, 0 conectando, -1 no se pudo
+    QString errorMicrofono() const;
+    void setGrabarAlConectar(bool si);
+    void revisarMicrofono();
+    QTimer m_relojMicrofono;
+    int m_idConectando = 0;
+    bool m_grabarAlConectar = false;
 
     Mezclador m_mezclador;
     Escena m_escena;

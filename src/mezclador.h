@@ -82,6 +82,7 @@ public:
     // Micrófono (AudioDeviceInfo.getId). 0 = el que elija Android.
     // Vale desde la próxima vez que se abre el micrófono.
     void ponerMicrofono(int id) { m_microfono = id; }
+    int microfono() const { return m_microfono; }
     int microfonoReal() const { return m_entrada ? m_microfonoReal : 0; }   // el que se abrió de verdad (0 = no se sabe)
 
     bool sonando() const { return m_salida != nullptr; }

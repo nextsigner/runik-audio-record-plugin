@@ -31,8 +31,8 @@ OTHER_FILES += plugin.json README.md compilar.sh main.qml
 
 linux:!android {        # Runik Linux: AAudio hecho con ALSA
     INCLUDEPATH += linux
-    HEADERS += linux/aaudio/AAudio.h
-    SOURCES += linux/aaudio/aaudio_alsa.cpp
+    HEADERS += linux/aaudio/AAudio.h linux/aaudio/celular_usb.h
+    SOURCES += linux/aaudio/aaudio_alsa.cpp linux/aaudio/celular_usb.cpp
     LIBS += -lasound
 }
 android {

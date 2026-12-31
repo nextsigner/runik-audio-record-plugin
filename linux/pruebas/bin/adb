@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+# adb de mentira: anota lo que le piden y, como "servidor", manda un tono estéreo de 48000 Hz
+import os, socket, sys, time, math, struct
+d = os.environ["PRUEBA_TMP"]; a = sys.argv[3:]; modo = os.environ.get("PRUEBA_MODO", "")
+open(d + "/pedidos", "a").write(" ".join(a) + "\n")
+if a[0] == "get-state":
+    if modo == "sinpermiso": sys.exit("error: insufficient permissions for device")
+    print("device")
+elif a[0] == "forward" and a[1] == "tcp:0":
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close()
+    open(d + "/puerto", "w").write(str(p)); print(p)
+elif a[0] == "shell":
+    if modo == "falla": print("[server] ERROR: Failed to start audio capture"); sys.exit(1)
+    time.sleep(0.4)
+    s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s.bind(("127.0.0.1", int(open(d + "/puerto").read()))); s.listen(1)
+    c, _ = s.accept(); t0 = time.monotonic(); n = 0
+    fin = 1.5 if modo == "corta" else 60
+    try:
+        while time.monotonic() - t0 < fin:
+            b = b"".join(struct.pack("<hh", *(2 * [int(8000 * math.sin((n + i) * 2 * math.pi * 440 / 48000))])) for i in range(1024))
+            n += 1024
+            time.sleep(max(0, t0 + n / 48000 - time.monotonic()))
+            c.sendall(b[:1001]); c.sendall(b[1001:])       # partido a propósito
+    except OSError: pass
