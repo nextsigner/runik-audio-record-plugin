@@ -159,6 +159,9 @@ ni usa el programa scrcpy, salvo para saber su versión. Hace falta:
 El micrófono se suelta solo a los 3 minutos de no usarlo. La demora del USB se descuenta con un valor estimado (45 ms):
 lo que falte se corrige con `ajuste`.
 
+El celular entrega el sonido de a tandas. Desde la 1.15.1 el monitor guarda una reserva (`src/colchon.h`, 40 ms que crecen
+solos si hace falta) para que no se oiga entrecortado: lo que se oye llega un poco más tarde. A la grabación no la cambia.
+
 `sh linux/pruebas/probar.sh` prueba esa parte con un adb de mentira, sin celular.
 
 ## Licencias

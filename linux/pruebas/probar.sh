@@ -14,4 +14,5 @@ echo ff > "$U:1.1/bInterfaceClass"; echo 42 > "$U:1.1/bInterfaceSubClass"; echo 
 for m in normal corta falla sinpermiso; do PATH="$PWD/bin:$PATH" PRUEBA_MODO=$m "$PRUEBA_TMP/prueba" $m; done
 mkdir "$PRUEBA_TMP/vacio"
 PATH="$PRUEBA_TMP/vacio" "$PRUEBA_TMP/prueba" falla
+g++ -std=c++17 -Wall -Wextra -O2 colchon.cpp -o "$PRUEBA_TMP/colchon" && "$PRUEBA_TMP/colchon"
 echo; tail -4 "$PRUEBA_TMP/pedidos"; echo "Todo bien"

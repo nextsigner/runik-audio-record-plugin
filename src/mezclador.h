@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "colchon.h"
 #include "sonido.h"
 
 // Todo lo que suena. No se modifica: para cambiar algo se arma otra y se reemplaza,
@@ -140,6 +141,11 @@ private:
     std::vector<int16_t> m_anillo = std::vector<int16_t>(kAnillo, 0);
     std::atomic<size_t> m_escrito{0};
     std::atomic<size_t> m_leido{0};
+    // El de un celular por USB (Runik Linux) entrega de a tandas: 40 ms de reserva. Los demás, 5 ms
+    int reservaMonitor() const { return Sonido::kFrecuencia / (m_porUsb.load() ? 25 : 200); }
+    std::atomic<bool> m_porUsb{false};
+    std::atomic<int> m_colchonInicial{-1};         // no negativo: empezar de nuevo con esa reserva
+    Colchon m_colchon;
 
     // Grabación
     std::vector<int16_t> m_toma;

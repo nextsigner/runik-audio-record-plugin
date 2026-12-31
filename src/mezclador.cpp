@@ -99,17 +99,15 @@ void Mezclador::generar(float *salida, int cuadros)
     size_t r = m_leido.load(), w = m_escrito.load(std::memory_order_acquire);
     if (!m_monitor.load()) {
         m_leido.store(w);
+        m_colchon.reiniciar(reservaMonitor());
         return;
     }
-    if (w - r > size_t(Sonido::kFrecuencia / 10))        // atrasado más de 100 ms: se salta, para no oírse tarde
-        r = w - size_t(Sonido::kFrecuencia / 50);
-    const float g = m_volMonitor.load() / 32768.0f;
-    for (int k = 0; k < cuadros && r != w; ++k, ++r) {
-        const float v = m_anillo[r % kAnillo] * g;
-        salida[k * 2] = std::clamp(salida[k * 2] + v, -1.0f, 1.0f);
-        salida[k * 2 + 1] = std::clamp(salida[k * 2 + 1] + v, -1.0f, 1.0f);
+    const int inicial = m_colchonInicial.exchange(-1);
+    if (inicial >= 0) {
+        m_colchon.reiniciar(inicial);
+        r = w;                        // lo que quedó de la vez anterior no se oye
     }
-    m_leido.store(r);
+    m_leido.store(m_colchon.sumar(salida, cuadros, m_anillo.data(), kAnillo, r, w, m_volMonitor.load() / 32768.0f));
 }
 
 Mezclador::Toma Mezclador::sacarToma()
@@ -246,6 +244,7 @@ bool Mezclador::abrirEntrada(int microfono)
             else
                 r = AAudioStream_requestStart(f);
             m_microfonoReal = AAudioStream_getDeviceId(f);
+            m_porUsb.store(m_microfonoReal >= 1000000);        // CelularUsb::kPrimerId
         }
     }
     if (r != AAUDIO_OK) {
@@ -283,6 +282,7 @@ bool Mezclador::empezarEntrada()
     if (!abrirEntrada())
         return false;
     m_primero = -1;
+    m_colchonInicial.store(reservaMonitor());
     m_seguir.store(true);
     m_hilo = std::thread(&Mezclador::leerMicrofono, this);
     return true;
@@ -335,6 +335,7 @@ bool Mezclador::grabar(int64_t desde, int64_t ajuste)
     m_sinFin.store(true);
     m_ir.store(-1);
     m_posicion.store(m_desde);
+    m_colchonInicial.store(reservaMonitor());
     const aaudio_result_t r = AAudioStream_requestStart(flujo(m_salida));
     if (r != AAUDIO_OK) {
         m_error = std::string("No se pudo empezar a reproducir: ") + AAudio_convertResultToText(r);
