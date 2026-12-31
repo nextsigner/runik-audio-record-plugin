@@ -583,8 +583,24 @@ QVariantList Multipista::salidas() const
     return lista;
 }
 #else
-QVariantList Multipista::salidas() const { return {}; }
-QVariantList Multipista::microfonos() const { return {}; }
+#include <aaudio/AAudio.h>
+
+static QVariantList placas(bool entradas)
+{
+    QVariantList lista;
+    for (const AparatoAlsa &a : aparatosAlsa(entradas)) {
+        const QString nombre = QString::fromStdString(a.nombre), tipo = QString::fromStdString(a.tipo);
+        const QString texto = tipo == QLatin1String("usb") ? QStringLiteral("USB ") + nombre
+                            : tipo == QLatin1String("hdmi") ? nombre
+                            : (entradas ? QStringLiteral("Micrófono de la PC: ") : QStringLiteral("Salida de la PC: ")) + nombre;
+        lista.append(QVariantMap{{QStringLiteral("id"), a.id}, {QStringLiteral("clave"), tipo + QLatin1Char(':') + nombre},
+                                 {QStringLiteral("tipo"), tipo}, {QStringLiteral("texto"), texto}});
+    }
+    return lista;
+}
+
+QVariantList Multipista::salidas() const { return placas(false); }
+QVariantList Multipista::microfonos() const { return placas(true); }
 #endif
 
 void Multipista::volumen(int id, qreal valor)

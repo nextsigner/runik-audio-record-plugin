@@ -1,6 +1,6 @@
 #include "microfono.h"
 
-#ifdef __ANDROID__
+#ifdef __linux__   // Android, o Runik Linux con linux/aaudio
 #include <aaudio/AAudio.h>
 
 #include <algorithm>

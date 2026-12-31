@@ -29,6 +29,12 @@ QMAKE_CFLAGS_RELEASE += -O3
 
 OTHER_FILES += plugin.json README.md compilar.sh main.qml
 
+linux:!android {        # Runik Linux: AAudio hecho con ALSA
+    INCLUDEPATH += linux
+    HEADERS += linux/aaudio/AAudio.h
+    SOURCES += linux/aaudio/aaudio_alsa.cpp
+    LIBS += -lasound
+}
 android {
     LIBS += -laaudio
     # Páginas de 16k (Android 15/16), igual que Runik

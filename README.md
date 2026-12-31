@@ -138,6 +138,12 @@ Sube y baja archivos por HTTP sin cargarlos en QML:
 - Si Runik se cierra de golpe, se conserva lo grabado hasta el último segundo.
 - Un archivo llega como máximo a 2000 MB (más de 6 horas): ahí se corta y se guarda.
 
+## Runik Linux
+
+También está compilado para Runik Linux (Alpine 3.24, `linux-x86_64`). Graba y reproduce con ALSA: `linux/aaudio` tiene las mismas funciones que AAudio, el sistema de sonido de Android.
+
+Se compila dentro de Alpine 3.24 con `sh compilar_linux.sh`. No sirve para Ubuntu ni otras distribuciones con glibc.
+
 ## Licencias
 
 Para leer mp3, wav y flac usa [dr_libs](https://github.com/mackron/dr_libs), de dominio público o MIT-0
